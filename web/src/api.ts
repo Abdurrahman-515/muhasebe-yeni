@@ -1,0 +1,135 @@
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public fields: Record<string, string> = {},
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
+    });
+  } catch {
+    throw new ApiError(0, "Sunucuya bağlanılamadı. Ana bilgisayarın açık olduğundan emin olun.");
+  }
+  const data = (await res.json().catch(() => ({}))) as { error?: string; fields?: Record<string, string> };
+  if (!res.ok) {
+    if (res.status === 401 && !url.startsWith("/api/auth/login")) {
+      window.dispatchEvent(new Event("oturum-kapandi"));
+    }
+    throw new ApiError(res.status, data.error ?? "Beklenmeyen bir hata oluştu", data.fields);
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(url: string) => request<T>("GET", url),
+  post: <T>(url: string, body: unknown = {}) => request<T>("POST", url, body),
+  put: <T>(url: string, body: unknown) => request<T>("PUT", url, body),
+  del: <T>(url: string) => request<T>("DELETE", url),
+};
+
+// ---- Sunucudan gelen veri türleri ----
+
+export interface Me {
+  user: {
+    id: number;
+    username: string;
+    fullName: string;
+    roleName: string;
+    isAdmin: boolean;
+    permissions: string[];
+  };
+  companyName: string;
+}
+
+export interface Company {
+  name: string;
+  title: string;
+  taxOffice: string;
+  taxNumber: string;
+  tradeRegistryNo: string;
+  mersisNo: string;
+  address: string;
+  district: string;
+  city: string;
+  postalCode: string;
+  country: string;
+  phone: string;
+  email: string;
+  website: string;
+}
+
+export interface UserRow {
+  id: number;
+  username: string;
+  fullName: string;
+  roleId: number;
+  roleName: string;
+  active: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface RoleRow {
+  id: number;
+  name: string;
+  description: string;
+  permissions: string[];
+  isSystem: boolean;
+  userCount: number;
+}
+
+export interface Currency {
+  code: string;
+  name: string;
+  symbol: string;
+  active: boolean;
+}
+
+export interface CurrentRate {
+  currencyCode: string;
+  name: string;
+  symbol: string;
+  id: number | null;
+  rateDate: string | null;
+  forexBuying: string | null;
+  forexSelling: string | null;
+  banknoteBuying: string | null;
+  banknoteSelling: string | null;
+  source: string | null;
+}
+
+export interface RatesResponse {
+  date: string;
+  lastFetch: { ok: boolean; at: string; bulletinDate?: string; error?: string } | null;
+  rates: CurrentRate[];
+}
+
+export interface RateHistoryRow {
+  id: number;
+  currencyCode: string;
+  date: string;
+  forexBuying: string;
+  forexSelling: string;
+  source: string;
+}
+
+export interface AuditRow {
+  id: number;
+  createdAt: string;
+  userName: string | null;
+  action: string;
+  entity: string;
+  entityId: string | null;
+  details: unknown;
+  ip: string;
+}

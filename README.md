@@ -1,0 +1,31 @@
+# Muhasebe
+
+Toptan, perakende ve hizmet işleri için ön muhasebe programı.
+
+## Nasıl çalışır
+
+- Programın sunucusu ve veritabanı ana bilgisayarda çalışır. PostgreSQL programın içine gömülüdür, ayrıca kurulması gerekmez. Veriler `data/` klasöründe durur.
+- Diğer bilgisayarlar işyeri ağı üzerinden tarayıcıyla bağlanır. Bağlantı adresi, yönetici girişinde Ana Sayfa'da görünür.
+- Program ileride internetteki bir sunucuya taşınırken `DATABASE_URL` tanımlanır. Bu durumda gömülü veritabanı kullanılmaz.
+
+## Gereksinimler (ana bilgisayar)
+
+- Node.js 24
+- Microsoft Visual C++ Yeniden Dağıtılabilir Paketi (x64). Gömülü PostgreSQL bunu kullanır:
+  `winget install Microsoft.VCRedist.2015+.x64`
+
+## Komutlar
+
+| Komut | Ne yapar |
+|---|---|
+| `npm run dev` | Geliştirme: sunucu (4000) + ekranlar (5173, değişiklikleri anında gösterir) |
+| `Muhasebe Baslat.cmd` | Programı başlatır ve ayrı pencerede açar |
+| `npm test` | Testleri çalıştırır |
+| `npm run typecheck` | Tür kontrolü |
+| `npm run db:generate` | `server/db/schema.ts` değişince yeni veritabanı göçü üretir |
+
+## Klasörler
+
+- `server/`: Fastify sunucusu, veritabanı şeması (Drizzle), uç noktalar
+- `web/`: React ekranları (Vite + Tailwind)
+- `shared/`: sunucu ve ekranların ortak kullandığı doğrulama, yetki listesi ve biçimlendirme
