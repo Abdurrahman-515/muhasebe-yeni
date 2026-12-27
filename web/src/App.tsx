@@ -21,6 +21,7 @@ import { ProductPage } from "./pages/ProductPage.tsx";
 import { ProductsPage } from "./pages/ProductsPage.tsx";
 import { RatesPage } from "./pages/RatesPage.tsx";
 import { QuickSalePage } from "./pages/QuickSalePage.tsx";
+import { ReportsPage } from "./pages/ReportsPage.tsx";
 import { RolesPage } from "./pages/RolesPage.tsx";
 import { SetupPage } from "./pages/SetupPage.tsx";
 import { UsersPage } from "./pages/UsersPage.tsx";
@@ -73,6 +74,7 @@ export function App() {
           <Route path="/kasa" element={<Guard permission="kasa.gor"><CashPage /></Guard>} />
           <Route path="/cekler" element={<Guard permission="cek.gor"><ChequesPage /></Guard>} />
           <Route path="/cekler/:id" element={<Guard permission="cek.gor"><ChequePage /></Guard>} />
+          <Route path="/raporlar" element={<Guard permission="rapor.gor"><ReportsPage /></Guard>} />
           <Route path="/kurlar" element={<Guard permission="kur.gor"><RatesPage /></Guard>} />
           <Route path="/ayarlar/firma" element={<CompanyPage />} />
           <Route path="/ayarlar/depolar" element={<Guard permission="depo.yonet"><WarehousesPage /></Guard>} />

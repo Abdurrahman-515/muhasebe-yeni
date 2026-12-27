@@ -48,6 +48,10 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    label: "Raporlar",
+    permissions: [{ key: "rapor.gor", label: "Raporları görme (kâr, KDV, cari bakiyeler, stok değeri, gelir-gider)" }],
+  },
+  {
     label: "Ayarlar",
     permissions: [
       { key: "firma.duzenle", label: "Firma bilgilerini değiştirme" },
