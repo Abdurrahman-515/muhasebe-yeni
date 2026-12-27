@@ -7,7 +7,7 @@ import { CASH_ACCOUNT_TYPES, CASH_LABELS } from "../../../shared/validation.ts";
 import { api, ApiError, type CashAccount, type CashLine, type CashStatement } from "../api.ts";
 import { useAuth } from "../auth.tsx";
 import { CashDialog } from "../components/CashDialog.tsx";
-import { ChequeLink } from "../components/InvoiceLink.tsx";
+import { ChequeLink, InvoiceLink } from "../components/InvoiceLink.tsx";
 import { Alert, Button, Card, Dialog, Input, PageHeader, Spinner, table, useToast } from "../components/ui.tsx";
 
 export function CashPage() {
@@ -136,7 +136,11 @@ export function CashPage() {
                     <tr key={l.id} className={table.row} title={l.createdByName ? `Kaydeden: ${l.createdByName}` : undefined}>
                       <td className={`${table.td} num whitespace-nowrap`}>{formatDate(l.date)}</td>
                       <td className={table.td}>
-                        {l.chequeId ? <ChequeLink id={l.chequeId}>{CASH_LABELS[l.kind]}</ChequeLink> : CASH_LABELS[l.kind]}
+                        {l.chequeId ? (
+                          <ChequeLink id={l.chequeId}>{CASH_LABELS[l.kind]}</ChequeLink>
+                        ) : (
+                          <InvoiceLink id={l.invoiceId}>{CASH_LABELS[l.kind]}</InvoiceLink>
+                        )}
                       </td>
                       <td className={table.td}>{l.cashAccountName}</td>
                       <td className={table.td}>
@@ -155,7 +159,7 @@ export function CashPage() {
                       {summary && <td className={`${table.td} num text-right font-medium whitespace-nowrap`}>{formatAmount(l.balance)}</td>}
                       {canMove && (
                         <td className={`${table.td} text-right print:hidden`}>
-                          {!l.chequeId && (
+                          {!l.chequeId && !l.invoiceId && (
                             <Button variant="ghost" className="h-8 px-2" onClick={() => setDeleting(l)} aria-label="Hareketi sil">
                               <Trash2 className="size-4" />
                             </Button>

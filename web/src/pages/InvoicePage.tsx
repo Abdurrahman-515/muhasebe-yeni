@@ -32,13 +32,15 @@ export function InvoicePage() {
   const currency = currencyLabel(invoice.currencyCode);
   // Cariyi borçlandıran faturada para bize gelir, alacaklandıranda bizden çıkar.
   const collects = info.account === "B";
+  // Hızlı satışta alınan ödemeler düşülür; sonradan girilen tahsilatlar faturaya bağlanmaz.
+  const unpaid = Number(invoice.grandTotal) - invoice.payments.reduce((s, p) => s + Number(p.amount), 0);
   const hasDiscount = Number(invoice.discountTotal) > 0;
 
   const cancel = async () => {
     setBusy(true);
     try {
       await api.post(`/api/invoices/${id}/cancel`);
-      for (const key of ["invoices", "accounts", "products"]) await qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ["invoices", "accounts", "products", "cash", "quick-sales"]) await qc.invalidateQueries({ queryKey: [key] });
       toast("Fatura iptal edildi");
     } catch (err) {
       toast(err instanceof ApiError ? err.message : "İptal edilemedi", "error");
@@ -71,7 +73,7 @@ export function InvoicePage() {
               <Ban className="size-4" /> İptal Et
             </Button>
           )}
-          {!invoice.cancelled && can("fatura.duzenle") && (
+          {!invoice.cancelled && !invoice.quickSale && can("fatura.duzenle") && (
             <Button variant="secondary" onClick={() => navigate(`/faturalar/${id}/duzenle`)}>
               <Pencil className="size-4" /> Düzenle
             </Button>
@@ -79,7 +81,7 @@ export function InvoicePage() {
           <Button variant="secondary" onClick={() => window.print()}>
             <Printer className="size-4" /> Yazdır
           </Button>
-          {!invoice.cancelled && can("kasa.hareket") && Number(invoice.grandTotal) > 0 && (
+          {!invoice.cancelled && can("kasa.hareket") && unpaid > 0 && (
             <Button onClick={() => setPaying(true)}>
               <Wallet className="size-4" /> {collects ? "Tahsilat Gir" : "Ödeme Gir"}
             </Button>
@@ -136,6 +138,8 @@ export function InvoicePage() {
             <TotalRow label="Ara toplam (KDV hariç)" value={invoice.netTotal} currency={currency} />
             <TotalRow label="KDV" value={invoice.vatTotal} currency={currency} />
             <TotalRow label="Genel toplam" value={invoice.grandTotal} currency={currency} strong />
+            {invoice.payments.map((p, i) => <TotalRow key={i} label={`Ödenen (${p.name})`} value={p.amount} currency={currency} />)}
+            {invoice.quickSale && !invoice.cancelled && unpaid > 0.004 && <TotalRow label="Veresiye" value={unpaid.toFixed(2)} currency={currency} />}
             {invoice.currencyCode !== "TRY" && <TotalRow label="TL karşılığı" value={invoice.baseTotal} currency="TL" />}
           </div>
         </div>
@@ -148,7 +152,7 @@ export function InvoicePage() {
             kind: collects ? "TAHSILAT" : "ODEME",
             account: invoice.account,
             accountCurrency: invoice.currencyCode,
-            amount: invoice.grandTotal,
+            amount: unpaid.toFixed(2),
             documentNo: invoice.number,
           }}
           onClose={() => setPaying(false)}
@@ -168,7 +172,8 @@ export function InvoicePage() {
           }
         >
           <p className="text-sm text-slate-700">
-            {invoice.number} numaralı fatura iptal edilecek; cari bakiye ve stok eski haline dönecek. Fatura listede "iptal edilen"
+            {invoice.number} numaralı fatura iptal edilecek; cari bakiye ve stok eski haline dönecek.
+            {invoice.payments.length > 0 && " Alınan ödeme de kasa/banka hesabından düşülecek."} Fatura listede "iptal edilen"
             olarak kalır. Bu işlem geri alınamaz.
           </p>
         </Dialog>

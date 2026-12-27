@@ -43,6 +43,13 @@
       "when": 1798402247737,
       "tag": "0005_cek_senet",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798402723230,
+      "tag": "0006_hizli_satis",
+      "breakpoints": true
     }
   ]
 }

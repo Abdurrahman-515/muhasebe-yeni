@@ -778,6 +778,114 @@ describe("kurulum, giriş ve yetkiler", () => {
     });
   });
 
+  describe("hızlı satış", () => {
+    const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object, cookie = admin) =>
+      app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+    let product = 0;
+    let warehouse = 0;
+    let kasa = 0;
+    let bank = 0;
+    let customer = 0;
+    const line = (x: object = {}) => ({ productId: product, description: "Kola", quantity: "2", unitPrice: "30", discountRate: "", vatRate: 20, ...x });
+    const sell = (x: object = {}) =>
+      call("POST", "/api/quick-sales", {
+        warehouseId: warehouse, accountId: null, payments: [{ cashAccountId: kasa, amount: "60" }], notes: "", lines: [line()], ...x,
+      });
+    const stock = async () => Number((await call("GET", `/api/products/${product}`)).json().quantity);
+    const cash = async (id: number) =>
+      Number((await call("GET", "/api/cash-accounts")).json().find((a: { id: number }) => a.id === id).balance);
+    const owed = async () => Number((await call("GET", `/api/accounts/${customer}`)).json().balances[0]?.balance ?? 0);
+
+    it("hazırlık", async () => {
+      warehouse = (await call("GET", "/api/warehouses")).json().find((w: { active: boolean }) => w.active).id;
+      product = (
+        await call("POST", "/api/products", {
+          code: "", barcode: "8690000000999", name: "Kola", type: "URUN", category: "", unit: "ADET", vatRate: 20, purchasePrice: "",
+          purchaseCurrency: "TRY", salePrice: "30", saleCurrency: "TRY", saleVatIncluded: true, minStock: "", notes: "", active: true,
+        })
+      ).json().id;
+      const add = await call("POST", `/api/products/${product}/movements`, {
+        kind: "ACILIS", warehouseId: warehouse, toWarehouseId: null, date: "2026-01-01", quantity: "10", documentNo: "", description: "",
+      });
+      expect(add.statusCode).toBe(200);
+      const cashAccount = async (name: string, type: string, currencyCode = "TRY") =>
+        (await call("POST", "/api/cash-accounts", { name, type, currencyCode, bankName: "", iban: "", active: true })).json().id;
+      kasa = await cashAccount("Satış Kasası", "KASA");
+      bank = await cashAccount("Satış POS", "BANKA");
+      customer = (
+        await call("POST", "/api/accounts", {
+          code: "", name: "Veresiye Müşterisi", type: "MUSTERI", contactName: "", taxOffice: "", taxNumber: "", address: "", district: "",
+          city: "", phone: "", email: "", notes: "", currencyCode: "TRY", active: true,
+        })
+      ).json().id;
+    });
+
+    it("nakit satış stoktan düşer, kasaya girer, perakende müşteride borç kalmaz", async () => {
+      const res = await sell();
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ grandTotal: "60.00", vatTotal: "10.00", credit: "0.00", accountName: null, payments: [{ name: "Satış Kasası" }] });
+      expect([await stock(), await cash(kasa)]).toEqual([8, 60]);
+      const retail = (await call("GET", "/api/accounts?search=perakende")).json().accounts;
+      expect(retail).toHaveLength(1);
+      expect(Number((await call("GET", `/api/accounts/${retail[0].id}`)).json().balances[0]?.balance ?? 0)).toBe(0);
+    });
+
+    it("ödeme tutarı denetlenir; kalan yalnızca cari seçiliyse veresiye yazılır", async () => {
+      expect((await sell({ payments: [{ cashAccountId: kasa, amount: "60,01" }] })).statusCode).toBe(400);
+      expect((await sell({ payments: [] })).json().fields.accountId).toBeTruthy();
+      expect((await sell({ lines: [] })).statusCode).toBe(400);
+      expect(await stock()).toBe(8);
+      const res = await sell({
+        accountId: customer,
+        payments: [{ cashAccountId: kasa, amount: "10" }, { cashAccountId: bank, amount: "20" }],
+        lines: [line({ discountRate: "10" })],
+      });
+      expect(res.json()).toMatchObject({ grandTotal: "54.00", credit: "24.00", accountName: "Veresiye Müşterisi" });
+      expect([await owed(), await cash(kasa), await cash(bank)]).toEqual([24, 70, 20]);
+    });
+
+    it("stok yetmezse hiçbir şey kaydedilmez; eşzamanlı satışlar stoğu aşamaz", async () => {
+      expect((await sell({ lines: [line({ quantity: "7" })], payments: [{ cashAccountId: kasa, amount: "210" }] })).statusCode).toBe(400);
+      expect(await cash(kasa)).toBe(70);
+      const results = await Promise.all([1, 2, 3, 4].map(() => sell()));
+      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 200, 200, 400]);
+      expect(new Set(results.filter((r) => r.statusCode === 200).map((r) => r.json().number)).size).toBe(3);
+      expect([await stock(), await cash(kasa)]).toEqual([0, 250]);
+    });
+
+    it("iptal stok, kasa ve cariyi birlikte geri alır; tahsilat tek başına silinemez", async () => {
+      const today = (await call("GET", "/api/quick-sales/today")).json();
+      expect(today).toMatchObject({ count: 5, total: "294.00", credit: "24.00", payments: [{ name: "Satış Kasası", total: "250.00" }, { name: "Satış POS", total: "20.00" }] });
+      const id = today.sales[0].id;
+      const entry = (await call("GET", `/api/cash-transactions?cashAccount=${kasa}`)).json().lines[0];
+      expect(entry.invoiceId).toBe(id);
+      expect((await call("DELETE", `/api/cash-transactions/${entry.id}`)).statusCode).toBe(400);
+      const invoice = (await call("GET", `/api/invoices/${id}`)).json();
+      expect(invoice).toMatchObject({ quickSale: true, payments: [{ amount: "60.00" }] });
+      const edit = await call("PUT", `/api/invoices/${id}`, {
+        type: "SATIS", number: "", accountId: customer, warehouseId: warehouse, date: invoice.date, dueDate: "", currencyCode: "TRY",
+        exchangeRate: "", vatIncluded: true, notes: "", lines: [line()],
+      });
+      expect(edit.statusCode).toBe(400);
+      expect((await call("POST", `/api/invoices/${id}/cancel`)).statusCode).toBe(200);
+      expect([await stock(), await cash(kasa)]).toEqual([2, 190]);
+      expect((await call("GET", "/api/quick-sales/today")).json()).toMatchObject({ count: 4, total: "234.00", sales: [{ id, cancelled: true }, {}, {}, {}, {}] });
+      // Kasadaki para harcandıysa iptal edilemez
+      await call("POST", "/api/cash-transactions", {
+        kind: "GIDER", cashAccountId: kasa, date: "2026-12-20", amount: "180", exchangeRate: "", toCashAccountId: null, accountId: null,
+        accountCurrency: "", otherAmount: "", category: "Kira", documentNo: "", description: "",
+      });
+      expect((await call("POST", `/api/invoices/${today.sales[1].id}/cancel`)).statusCode).toBe(400);
+      expect([await stock(), await cash(kasa)]).toEqual([2, 10]);
+    });
+
+    it("yetki ister", async () => {
+      const can = cookieOf(await call("POST", "/api/auth/login", { username: "can", password: "can1234" }));
+      expect((await call("GET", "/api/quick-sales/today", undefined, can)).statusCode).toBe(403);
+      expect((await call("POST", "/api/quick-sales", {}, can)).statusCode).toBe(403);
+    });
+  });
+
   it("form ile gönderilen (JSON olmayan) istekleri reddeder", async () => {
     const res = await app.inject({
       method: "POST",
@@ -789,8 +897,16 @@ describe("kurulum, giriş ve yetkiler", () => {
   });
 
   it("işlem geçmişine kayıt düşer", async () => {
-    const res = await app.inject({ method: "GET", url: "/api/audit", headers: { cookie: admin } });
-    const actions = res.json().map((r: { action: string }) => r.action);
+    // Sayfa sayfa en eski kayda kadar gidilir.
+    const rows: { id: number; action: string }[] = [];
+    for (;;) {
+      const url = `/api/audit${rows.length ? `?before=${rows.at(-1)!.id}` : ""}`;
+      const page = (await app.inject({ method: "GET", url, headers: { cookie: admin } })).json();
+      if (page.length === 0) break;
+      rows.push(...page);
+    }
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+    const actions = rows.map((r) => r.action);
     expect(actions).toContain("kurulum");
     expect(actions).toContain("elle_kur");
   });

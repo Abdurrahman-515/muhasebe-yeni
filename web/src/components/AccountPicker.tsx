@@ -4,17 +4,19 @@ import { Combobox } from "./Combobox.tsx";
 
 /** Pencerelerde cari arama ve seçme kutusu. */
 export function AccountPicker<T extends { id: number; name: string }>({
+  label = "Cari *",
   account,
   error,
   onChange,
 }: {
+  label?: string;
   account: T | null;
   error?: string;
   onChange: (account: PickAccount | null) => void;
 }) {
   return (
     <div>
-      <span className="mb-1 block text-[13px] font-medium text-slate-700">Cari *</span>
+      <span className="mb-1 block text-[13px] font-medium text-slate-700">{label}</span>
       {account ? (
         <div className="flex h-9 items-center justify-between rounded-md border border-slate-300 bg-slate-50 px-3">
           <span className="truncate font-medium text-slate-900">{account.name}</span>

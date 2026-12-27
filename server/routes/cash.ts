@@ -19,7 +19,7 @@ const LIST_LIMIT = 500;
 export function cashRoutes(app: FastifyInstance, db: Db) {
   // ---- Hesaplar ----
   app.get("/api/cash-accounts", async (req) => {
-    requireAnyPermission(req, ["kasa.gor", "kasa.hareket", "kasa.yonet", "cek.duzenle"]);
+    requireAnyPermission(req, ["kasa.gor", "kasa.hareket", "kasa.yonet", "cek.duzenle", "satis.hizli"]);
     return db
       .select({
         id: cashAccounts.id,
@@ -108,6 +108,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
         documentNo: cashTransactions.documentNo,
         description: cashTransactions.description,
         chequeId: chequeMovements.chequeId,
+        invoiceId: cashTransactions.invoiceId,
         createdByName: users.fullName,
       })
       .from(cashTransactions)
@@ -241,6 +242,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     await db.transaction(async (tx) => {
       const [found] = await tx.select().from(cashTransactions).where(eq(cashTransactions.id, id));
       if (!found) throw new AppError(404, "Hareket bulunamadı");
+      if (found.invoiceId) throw new AppError(400, "Hızlı satışın tahsilatı buradan silinemez; satışın faturasını iptal edin");
       if (found.chequeMovementId) throw new AppError(400, "Çek ve senet hareketleri Çek ve Senet bölümünden geri alınır");
       // Transferin iki satırı birlikte silinir.
       const same = found.transferId ? eq(cashTransactions.transferId, found.transferId) : eq(cashTransactions.id, id);

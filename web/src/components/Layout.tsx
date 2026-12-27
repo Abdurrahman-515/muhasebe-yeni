@@ -38,6 +38,7 @@ interface NavItem {
 
 const MAIN: NavItem[] = [
   { to: "/", label: "Ana Sayfa", icon: House },
+  { to: "/hizli-satis", label: "Hızlı Satış", icon: ScanBarcode, permission: "satis.hizli" },
   { to: "/cariler", label: "Cari Hesaplar", icon: UsersRound, permission: "cari.gor" },
   { to: "/stok", label: "Stok ve Depo", icon: Package, permission: "stok.gor" },
   { to: "/faturalar", label: "Faturalar", icon: FileText, permission: "fatura.gor" },
@@ -48,7 +49,6 @@ const MAIN: NavItem[] = [
 
 /** Sonraki aşamalarda gelecek bölümler; menüde "yakında" olarak görünür. */
 const UPCOMING = [
-  { label: "Hızlı Satış", icon: ScanBarcode },
   { label: "Raporlar", icon: BarChart3 },
 ];
 

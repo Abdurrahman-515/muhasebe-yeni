@@ -30,6 +30,11 @@ body {
 }
 
 @media print {
+  /* Açık pencere, arkasındaki dökümün üstüne basılmasın. */
+  dialog {
+    display: none !important;
+  }
+
   html,
   body,
   #root {
