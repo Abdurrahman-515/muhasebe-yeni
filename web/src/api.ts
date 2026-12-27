@@ -1,3 +1,4 @@
+import type { InvoiceType } from "../../shared/invoice.ts";
 import type { AccountInput, AccountType, ProductInput, ProductType, StockKind, TransactionKind, Unit } from "../../shared/validation.ts";
 
 export class ApiError extends Error {
@@ -167,7 +168,8 @@ export interface Account extends AccountInput {
 export interface StatementLine {
   id: number;
   date: string;
-  kind: TransactionKind;
+  kind: TransactionKind | InvoiceType;
+  invoiceId: number | null;
   direction: "B" | "A";
   amount: string;
   currencyCode: string;
@@ -226,7 +228,8 @@ export interface Product extends ProductInput {
 export interface StockLine {
   id: number;
   date: string;
-  kind: StockKind;
+  kind: StockKind | InvoiceType;
+  invoiceId: number | null;
   direction: "G" | "C";
   quantity: string;
   warehouseName: string;
@@ -242,4 +245,82 @@ export interface StockStatement {
   outgoing: string;
   closing: string;
   lines: StockLine[];
+}
+
+export interface InvoiceRow {
+  id: number;
+  type: InvoiceType;
+  number: string;
+  date: string;
+  dueDate: string;
+  accountId: number;
+  accountName: string;
+  currencyCode: string;
+  grandTotal: string;
+  cancelled: boolean;
+}
+
+export interface InvoicesResponse {
+  total: number;
+  invoices: InvoiceRow[];
+  /** TL karşılığıyla, iptal edilenler hariç */
+  totals: { type: InvoiceType; count: number; baseTotal: string }[];
+}
+
+export interface InvoiceParty {
+  name: string;
+  taxOffice: string;
+  taxNumber: string;
+  address: string;
+  phone: string;
+}
+
+export interface InvoiceLine {
+  id: number;
+  productId: number;
+  description: string;
+  unit: Unit;
+  quantity: string;
+  unitPrice: string;
+  discountRate: string;
+  vatRate: number;
+  netAmount: string;
+  vatAmount: string;
+  totalAmount: string;
+}
+
+export interface Invoice extends Omit<InvoiceRow, "accountId" | "accountName"> {
+  account: InvoiceParty & { id: number };
+  company: InvoiceParty;
+  warehouseId: number;
+  warehouseName: string;
+  exchangeRate: string;
+  vatIncluded: boolean;
+  discountTotal: string;
+  netTotal: string;
+  vatTotal: string;
+  baseTotal: string;
+  notes: string;
+  createdByName: string | null;
+  lines: InvoiceLine[];
+}
+
+export interface PickAccount {
+  id: number;
+  code: string;
+  name: string;
+  currencyCode: string;
+}
+
+export interface PickProduct {
+  id: number;
+  code: string;
+  barcode: string | null;
+  name: string;
+  type: ProductType;
+  unit: Unit;
+  vatRate: number;
+  /** Fatura para biriminde; kur yoksa boş */
+  unitPrice: string | null;
+  quantity: string;
 }

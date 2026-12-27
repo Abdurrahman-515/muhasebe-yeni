@@ -405,6 +405,143 @@ describe("kurulum, giriş ve yetkiler", () => {
     });
   });
 
+  describe("faturalar", () => {
+    const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object, cookie = admin) =>
+      app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+    let account = 0;
+    let warehouse = 0;
+    let product = 0;
+    let service = 0;
+    let saleId = 0;
+    let purchaseId = 0;
+    const line = (x: object = {}) => ({
+      productId: product, description: "Vida", quantity: "10", unitPrice: "5", discountRate: "", vatRate: 20, ...x,
+    });
+    const invoice = (x: object = {}) => ({
+      type: "SATIS", number: "", accountId: account, warehouseId: warehouse, date: "2026-12-20", dueDate: "", currencyCode: "TRY",
+      exchangeRate: "", vatIncluded: false, notes: "", lines: [line()], ...x,
+    });
+    const balance = async () => (await call("GET", `/api/accounts/${account}`)).json().balances;
+    const stock = async () => (await call("GET", `/api/products/${product}`)).json().quantity;
+
+    it("hazırlık", async () => {
+      account = (
+        await call("POST", "/api/accounts", {
+          code: "", name: "Fatura Carisi", type: "HER_IKISI", contactName: "", taxOffice: "", taxNumber: "", address: "",
+          district: "", city: "", phone: "", email: "", notes: "", currencyCode: "TRY", active: true,
+        })
+      ).json().id;
+      warehouse = (await call("POST", "/api/warehouses", { name: "Fatura Deposu", active: true })).json().id;
+      const card = {
+        code: "", barcode: "111222", name: "Vida", type: "URUN", category: "", unit: "ADET", vatRate: 20, purchasePrice: "3",
+        purchaseCurrency: "TRY", salePrice: "6", saleCurrency: "TRY", saleVatIncluded: true, minStock: "", notes: "", active: true,
+      };
+      product = (await call("POST", "/api/products", card)).json().id;
+      service = (
+        await call("POST", "/api/products", { ...card, barcode: "", name: "İşçilik", type: "HIZMET", salePrice: "1", saleCurrency: "USD", saleVatIncluded: false })
+      ).json().id;
+    });
+
+    it("alış faturası stoğu ve borcumuzu artırır", async () => {
+      const res = await call("POST", "/api/invoices", invoice({ type: "ALIS", number: "T-1", lines: [line({ quantity: "100", unitPrice: "3" })] }));
+      expect(res.statusCode).toBe(200);
+      purchaseId = res.json().id;
+      expect(await stock()).toBe("100.000");
+      expect(await balance()).toEqual([{ currencyCode: "TRY", balance: "-360.00" }]);
+      // Aynı tedarikçinin aynı numarası ikinci kez girilemez
+      expect((await call("POST", "/api/invoices", invoice({ type: "ALIS", number: "T-1" }))).statusCode).toBe(409);
+    });
+
+    it("satış faturası numara alır, stoğu ve bakiyeyi değiştirir; hizmet stoğa dokunmaz", async () => {
+      const res = await call("POST", "/api/invoices", invoice({
+        lines: [line({ discountRate: "10" }), line({ productId: service, description: "İşçilik", quantity: "1", unitPrice: "100" })],
+      }));
+      expect(res.json()).toMatchObject({ number: "SF2026000001" });
+      saleId = res.json().id;
+      expect(await stock()).toBe("90.000");
+      expect((await call("GET", `/api/invoices/${saleId}`)).json()).toMatchObject({
+        discountTotal: "5.00", netTotal: "145.00", vatTotal: "29.00", grandTotal: "174.00", dueDate: "2026-12-20", cancelled: false,
+      });
+      expect(await balance()).toEqual([{ currencyCode: "TRY", balance: "-186.00" }]);
+      expect((await call("POST", "/api/invoices", invoice({ number: "SF2026000001" }))).statusCode).toBe(409);
+    });
+
+    it("yetersiz stokta hiçbir şey kaydedilmez", async () => {
+      const res = await call("POST", "/api/invoices", invoice({ lines: [line({ quantity: "60" }), line({ quantity: "31" })] }));
+      expect(res.statusCode).toBe(400);
+      expect(res.json().fields["lines.0.quantity"]).toBe("1 eksik");
+      expect(await stock()).toBe("90.000");
+      expect((await call("GET", "/api/invoices?type=SATIS")).json().total).toBe(1);
+    });
+
+    it("aynı anda kesilen faturalar farklı numara alır", async () => {
+      const results = await Promise.all([1, 2, 3].map(() => call("POST", "/api/invoices", invoice({ lines: [line({ quantity: "1" })] }))));
+      expect(results.map((r) => r.json().number).sort()).toEqual(["SF2026000002", "SF2026000003", "SF2026000004"]);
+      for (const r of results) expect((await call("POST", `/api/invoices/${r.json().id}/cancel`)).statusCode).toBe(200);
+      expect(await stock()).toBe("90.000");
+      // İptal edilen numara yeniden kullanılmaz
+      expect((await call("POST", "/api/invoices", invoice({ number: "SF2026000003" }))).statusCode).toBe(409);
+    });
+
+    it("düzenleme eski etkiyi geri alıp yenisini yazar", async () => {
+      expect((await call("PUT", `/api/invoices/${saleId}`, invoice({ lines: [line({ quantity: "20" })] }))).statusCode).toBe(200);
+      expect(await stock()).toBe("80.000");
+      expect(await balance()).toEqual([{ currencyCode: "TRY", balance: "-240.00" }]);
+      expect((await call("GET", `/api/invoices/${saleId}`)).json()).toMatchObject({ number: "SF2026000001" });
+      // Satılmış malın alışı azaltılamaz ve iptal edilemez
+      const less = invoice({ type: "ALIS", number: "T-1", lines: [line({ quantity: "19", unitPrice: "3" })] });
+      expect((await call("PUT", `/api/invoices/${purchaseId}`, less)).statusCode).toBe(400);
+      expect((await call("POST", `/api/invoices/${purchaseId}/cancel`)).statusCode).toBe(400);
+      expect((await call("PUT", `/api/invoices/${saleId}`, invoice({ type: "ALIS" }))).statusCode).toBe(400);
+      expect(await stock()).toBe("80.000");
+    });
+
+    it("faturadan gelen hareketler elle değiştirilemez", async () => {
+      const t = (await call("GET", `/api/accounts/${account}/statement?currency=TRY`)).json().lines[0];
+      expect(t.invoiceId).toBeTruthy();
+      expect((await call("DELETE", `/api/account-transactions/${t.id}`)).statusCode).toBe(400);
+      const m = (await call("GET", `/api/products/${product}/movements`)).json().lines[0];
+      expect((await call("DELETE", `/api/stock-movements/${m.id}`)).statusCode).toBe(400);
+    });
+
+    it("iadeler ters yönde işler, dövizli fatura kendi bakiyesine yazılır", async () => {
+      await call("POST", "/api/invoices", invoice({ type: "SATIS_IADE", number: "I-1", lines: [line({ quantity: "5" })] }));
+      expect(await stock()).toBe("85.000");
+      await call("POST", "/api/invoices", invoice({ type: "ALIS_IADE", lines: [line({ quantity: "5", unitPrice: "3" })] }));
+      expect(await stock()).toBe("80.000");
+      const usd = await call("POST", "/api/invoices", invoice({ currencyCode: "USD", lines: [line({ productId: service, quantity: "1", unitPrice: "10" })] }));
+      expect((await call("GET", `/api/invoices/${usd.json().id}`)).json()).toMatchObject({ grandTotal: "12.00", baseTotal: "505.20" });
+      expect(await balance()).toEqual([
+        { currencyCode: "TRY", balance: "-252.00" },
+        { currencyCode: "USD", balance: "12.00" },
+      ]);
+    });
+
+    it("liste en yeniden eskiye gelir, toplamlar iptalleri saymaz", async () => {
+      const list = (await call("GET", "/api/invoices?search=fatura+carisi")).json();
+      expect(list.invoices.map((i: { type: string }) => i.type)).toEqual(["SATIS", "ALIS_IADE", "SATIS_IADE", "SATIS", "ALIS"]);
+      expect(list.totals.find((t: { type: string }) => t.type === "SATIS")).toMatchObject({ count: 2, baseTotal: "625.20" });
+      expect((await call("GET", "/api/invoices?status=iptal")).json().total).toBe(3);
+      expect((await call("GET", "/api/invoices?search=sf2026000001")).json().total).toBe(1);
+    });
+
+    it("ürün seçiminde fiyat KDV'ye ve para birimine çevrilir", async () => {
+      const pick = async (query: string) =>
+        (await call("GET", `/api/invoice-products?date=2026-12-20&warehouse=${warehouse}&${query}`)).json();
+      expect(await pick("search=111222&type=SATIS&currency=TRY&vatIncluded=0")).toMatchObject([{ unitPrice: "5", quantity: "80.000" }]);
+      expect(await pick("search=111222&type=SATIS&currency=TRY&vatIncluded=1")).toMatchObject([{ unitPrice: "6.0000" }]);
+      expect(await pick("search=111222&type=ALIS&currency=TRY&vatIncluded=0")).toMatchObject([{ unitPrice: "3.0000" }]);
+      expect(await pick("search=iscilik&type=SATIS&currency=TRY&vatIncluded=0")).toMatchObject([{ unitPrice: "42.1" }]);
+    });
+
+    it("yetkisiz kullanıcı fatura göremez ve kesemez", async () => {
+      const can = cookieOf(await call("POST", "/api/auth/login", { username: "can", password: "can1234" }));
+      expect((await call("GET", "/api/invoices", undefined, can)).statusCode).toBe(403);
+      expect((await call("POST", "/api/invoices", invoice(), can)).statusCode).toBe(403);
+      expect((await call("POST", `/api/invoices/${saleId}/cancel`, undefined, can)).statusCode).toBe(403);
+    });
+  });
+
   it("form ile gönderilen (JSON olmayan) istekleri reddeder", async () => {
     const res = await app.inject({
       method: "POST",

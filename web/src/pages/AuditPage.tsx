@@ -10,6 +10,7 @@ const ACTIONS: Record<string, string> = {
   ekle: "Ekledi",
   guncelle: "Güncelledi",
   sil: "Sildi",
+  iptal: "İptal etti",
   sifre_degistir: "Şifresini değiştirdi",
   tcmb_cek: "TCMB kurlarını aldı",
   elle_kur: "Elle kur girdi",
@@ -26,6 +27,7 @@ const ENTITIES: Record<string, string> = {
   urun: "Ürün kartı",
   stok_hareket: "Stok hareketi",
   depo: "Depo",
+  fatura: "Fatura",
   cari_hareket: "Cari hareket",
 };
 

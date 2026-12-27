@@ -1,14 +1,15 @@
 import { Decimal } from "decimal.js";
-import { and, asc, count, desc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, count, eq, lte, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { foldText } from "../../shared/format.ts";
 import { accountSchema, accountTransactionSchema, isoDate, type AccountInput } from "../../shared/validation.ts";
 import type { Db } from "../db/client.ts";
-import { accounts, accountTransactions, currencies, exchangeRates, users } from "../db/schema.ts";
+import { accounts, accountTransactions, currencies, users } from "../db/schema.ts";
 import { audit } from "../lib/audit.ts";
 import { requirePermission } from "../lib/auth.ts";
 import { AppError, parse } from "../lib/errors.ts";
+import { ensureCurrency, resolveRate } from "../lib/exchange.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -181,6 +182,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
         baseAmount: accountTransactions.baseAmount,
         documentNo: accountTransactions.documentNo,
         description: accountTransactions.description,
+        invoiceId: accountTransactions.invoiceId,
         createdByName: users.fullName,
       })
       .from(accountTransactions)
@@ -251,6 +253,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
     await db.transaction(async (tx) => {
       const [current] = await tx.select().from(accountTransactions).where(eq(accountTransactions.id, id)).for("update");
       if (!current) throw new AppError(404, "Hareket bulunamadı");
+      if (current.invoiceId) throw new AppError(400, "Faturadan gelen hareket buradan değiştirilemez; faturayı düzenleyin");
       await tx
         .update(accountTransactions)
         .set({ ...values, updatedAt: new Date() })
@@ -273,6 +276,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
     await db.transaction(async (tx) => {
       const [row] = await tx.delete(accountTransactions).where(eq(accountTransactions.id, id)).returning();
       if (!row) throw new AppError(404, "Hareket bulunamadı");
+      if (row.invoiceId) throw new AppError(400, "Faturadan gelen hareket buradan silinemez; faturayı iptal edin");
       await audit(tx, { userId: me.id, action: "sil", entity: "cari_hareket", entityId: id, details: row, ip: req.ip });
     });
     return { ok: true };
@@ -320,28 +324,10 @@ async function ensureCodeFree(tx: Tx, code: string, exceptId?: number) {
   }
 }
 
-async function ensureCurrency(db: Db, code: string) {
-  const [row] = await db.select({ code: currencies.code }).from(currencies).where(eq(currencies.code, code));
-  if (!row) throw new AppError(400, "Para birimi bulunamadı", { currencyCode: "Para birimi bulunamadı" });
-}
-
 /** İstekteki hareketi doğrular, kuru belirler ve TL karşılığını hesaplar. */
 async function transactionValues(db: Db, body: unknown) {
   const input = parse(accountTransactionSchema, body);
-  await ensureCurrency(db, input.currencyCode);
-  let exchangeRate = input.currencyCode === "TRY" ? "1" : input.exchangeRate;
-  if (!exchangeRate) {
-    const [rate] = await db
-      .select({ value: exchangeRates.forexBuying })
-      .from(exchangeRates)
-      .where(and(eq(exchangeRates.currencyCode, input.currencyCode), lte(exchangeRates.date, input.date)))
-      .orderBy(desc(exchangeRates.date))
-      .limit(1);
-    if (!rate) {
-      throw new AppError(400, "Bu tarih için kayıtlı kur yok", { exchangeRate: "Kayıtlı kur yok, kuru elle girin" });
-    }
-    exchangeRate = rate.value;
-  }
+  const exchangeRate = await resolveRate(db, input);
   const baseAmount = new Decimal(input.amount).times(exchangeRate).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
   if (baseAmount.gte("1e15")) {
     throw new AppError(400, "Tutar çok büyük", { amount: "Tutar ya da kur çok büyük" });

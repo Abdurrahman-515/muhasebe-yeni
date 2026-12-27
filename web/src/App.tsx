@@ -9,6 +9,9 @@ import { AccountsPage } from "./pages/AccountsPage.tsx";
 import { AuditPage } from "./pages/AuditPage.tsx";
 import { CompanyPage } from "./pages/CompanyPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
+import { InvoiceFormPage } from "./pages/InvoiceFormPage.tsx";
+import { InvoicePage } from "./pages/InvoicePage.tsx";
+import { InvoicesPage } from "./pages/InvoicesPage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
 import { ProductPage } from "./pages/ProductPage.tsx";
 import { ProductsPage } from "./pages/ProductsPage.tsx";
@@ -57,6 +60,10 @@ export function App() {
           <Route path="/cariler/:id" element={<Guard permission="cari.gor"><AccountPage /></Guard>} />
           <Route path="/stok" element={<Guard permission="stok.gor"><ProductsPage /></Guard>} />
           <Route path="/stok/:id" element={<Guard permission="stok.gor"><ProductPage /></Guard>} />
+          <Route path="/faturalar" element={<Guard permission="fatura.gor"><InvoicesPage /></Guard>} />
+          <Route path="/faturalar/yeni/:type" element={<Guard permission="fatura.duzenle"><InvoiceFormPage /></Guard>} />
+          <Route path="/faturalar/:id" element={<Guard permission="fatura.gor"><InvoicePage /></Guard>} />
+          <Route path="/faturalar/:id/duzenle" element={<Guard permission="fatura.duzenle"><InvoiceFormPage /></Guard>} />
           <Route path="/kurlar" element={<Guard permission="kur.gor"><RatesPage /></Guard>} />
           <Route path="/ayarlar/firma" element={<CompanyPage />} />
           <Route path="/ayarlar/depolar" element={<Guard permission="depo.yonet"><WarehousesPage /></Guard>} />

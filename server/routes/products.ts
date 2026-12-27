@@ -10,14 +10,10 @@ import { currencies, products, stockMovements, users, warehouses } from "../db/s
 import { audit } from "../lib/audit.ts";
 import { requirePermission, requireUser } from "../lib/auth.ts";
 import { AppError, parse } from "../lib/errors.ts";
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+import { ensureActiveWarehouse, lockProduct, quantityIn, signedSum, type Tx } from "../lib/stock.ts";
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const LIST_LIMIT = 500;
-
-/** Girişler artı, çıkışlar eksi. */
-const signedSum = sql<string>`sum(CASE WHEN ${stockMovements.direction} = 'G' THEN ${stockMovements.quantity} ELSE -${stockMovements.quantity} END)`;
 
 const searchTextOf = (p: ProductInput) => foldText([p.code, p.barcode, p.name, p.category].join(" "));
 
@@ -196,6 +192,7 @@ export function productRoutes(app: FastifyInstance, db: Db) {
         warehouseName: warehouses.name,
         documentNo: stockMovements.documentNo,
         description: stockMovements.description,
+        invoiceId: stockMovements.invoiceId,
         createdByName: users.fullName,
       })
       .from(stockMovements)
@@ -282,6 +279,7 @@ export function productRoutes(app: FastifyInstance, db: Db) {
     await db.transaction(async (tx) => {
       const [found] = await tx.select().from(stockMovements).where(eq(stockMovements.id, id));
       if (!found) throw new AppError(404, "Hareket bulunamadı");
+      if (found.invoiceId) throw new AppError(400, "Faturadan gelen hareket buradan silinemez; faturayı iptal edin");
       await lockProduct(tx, found.productId);
       // Transferin iki satırı birlikte silinir.
       const removed = await tx
@@ -352,12 +350,6 @@ export function productRoutes(app: FastifyInstance, db: Db) {
   });
 }
 
-async function lockProduct(tx: Tx, id: number) {
-  const [row] = await tx.select().from(products).where(eq(products.id, id)).for("update");
-  if (!row) throw new AppError(404, "Ürün bulunamadı");
-  return row;
-}
-
 /** Aynı anda iki deponun birden pasif yapılıp hiç aktif depo kalmamasını da engeller. */
 async function lockWarehouse(tx: Tx, id: number) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(424246)`);
@@ -374,29 +366,9 @@ async function ensureOtherActiveWarehouse(tx: Tx, id: number) {
   if ((others?.n ?? 0) === 0) throw new AppError(400, "En az bir aktif depo kalmalı");
 }
 
-async function ensureActiveWarehouse(tx: Tx, id: number, field: string) {
-  const [row] = await tx.select().from(warehouses).where(eq(warehouses.id, id)).for("share");
-  if (!row?.active) throw new AppError(400, "Seçilen depo kullanılamıyor", { [field]: "Aktif bir depo seçin" });
-}
-
 async function movementCount(tx: Tx, productId: number) {
   const [row] = await tx.select({ n: count() }).from(stockMovements).where(eq(stockMovements.productId, productId));
   return row?.n ?? 0;
-}
-
-/** Ürünün depodaki miktarı; tarih verilirse o günün sonundaki miktar. */
-async function quantityIn(tx: Tx, productId: number, warehouseId: number, until?: string) {
-  const [row] = await tx
-    .select({ quantity: signedSum })
-    .from(stockMovements)
-    .where(
-      and(
-        eq(stockMovements.productId, productId),
-        eq(stockMovements.warehouseId, warehouseId),
-        until ? lte(stockMovements.date, until) : undefined,
-      ),
-    );
-  return new Decimal(row?.quantity ?? 0);
 }
 
 /** Çıkış yazıldıktan sonra çağrılır; stok yetmiyorsa işlem geri alınır. */

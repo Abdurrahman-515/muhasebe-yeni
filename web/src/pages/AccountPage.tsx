@@ -3,11 +3,12 @@ import { ArrowLeft, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { currencyLabel, formatAmount, formatDate, formatRate, todayIso } from "../../../shared/format.ts";
-import { ACCOUNT_TYPES, TRANSACTION_KINDS } from "../../../shared/validation.ts";
+import { ACCOUNT_TYPES, TRANSACTION_LABELS } from "../../../shared/validation.ts";
 import { api, ApiError, type Account, type Statement, type StatementLine } from "../api.ts";
 import { useAuth } from "../auth.tsx";
 import { AccountDialog } from "../components/AccountDialog.tsx";
 import { BalanceText } from "../components/BalanceText.tsx";
+import { InvoiceLink } from "../components/InvoiceLink.tsx";
 import { TransactionDialog } from "../components/TransactionDialog.tsx";
 import { Alert, Badge, Button, Card, Dialog, Input, Spinner, table, useToast } from "../components/ui.tsx";
 
@@ -176,7 +177,7 @@ function AccountDetail({ account }: { account: Account }) {
                 {s.lines.map((l) => (
                   <tr key={l.id} className={table.row} title={l.createdByName ? `Kaydeden: ${l.createdByName}` : undefined}>
                     <td className={`${table.td} num whitespace-nowrap`}>{formatDate(l.date)}</td>
-                    <td className={table.td}>{TRANSACTION_KINDS[l.kind]}</td>
+                    <td className={table.td}><InvoiceLink id={l.invoiceId}>{TRANSACTION_LABELS[l.kind]}</InvoiceLink></td>
                     <td className={table.td}>
                       {l.description || (l.documentNo ? "" : "—")}
                       {l.documentNo && <span className="text-slate-500"> Belge: {l.documentNo}</span>}
@@ -188,12 +189,16 @@ function AccountDetail({ account }: { account: Account }) {
                     {foreign && <td className={`${table.td} num text-right text-slate-500`}>{formatAmount(l.baseAmount)}</td>}
                     {canMove && (
                       <td className={`${table.td} text-right whitespace-nowrap print:hidden`}>
-                        <Button variant="ghost" className="h-8 px-2" onClick={() => setMoving({ line: l })} aria-label="Hareketi düzenle">
-                          <Pencil className="size-4" />
-                        </Button>
-                        <Button variant="ghost" className="h-8 px-2" onClick={() => setDeleting({ line: l })} aria-label="Hareketi sil">
-                          <Trash2 className="size-4" />
-                        </Button>
+                        {l.invoiceId === null && (
+                          <>
+                            <Button variant="ghost" className="h-8 px-2" onClick={() => setMoving({ line: l })} aria-label="Hareketi düzenle">
+                              <Pencil className="size-4" />
+                            </Button>
+                            <Button variant="ghost" className="h-8 px-2" onClick={() => setDeleting({ line: l })} aria-label="Hareketi sil">
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </>
+                        )}
                       </td>
                     )}
                   </tr>

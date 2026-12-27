@@ -28,10 +28,11 @@ Toptan, perakende ve hizmet işleri için ön muhasebe programı.
 
 - **Cari Hesaplar**: müşteri/tedarikçi kartları, borç/alacak ve açılış kayıtları, para birimine göre ekstre
 - **Stok ve Depo**: ürün/hizmet kartları, barkod, depo bazında miktar, giriş/çıkış, transfer, sayım, kritik stok
+- **Faturalar**: satış, alış ve iade; iskonto, KDV, döviz; cari ve stoğa kendiliğinden işler. Resmî e-Fatura/e-Arşiv göndermez.
 - **Döviz Kurları**: TCMB kurları ve elle kur girişi
 - **Ayarlar**: firma bilgileri, depolar, kullanıcılar, roller, işlem geçmişi
 
-Sırada: faturalar, kasa ve banka, çek ve senet, hızlı satış, raporlar.
+Sırada: kasa ve banka, çek ve senet, hızlı satış, raporlar.
 
 ## Klasörler
 

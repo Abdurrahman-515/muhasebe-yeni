@@ -39,12 +39,12 @@ const MAIN: NavItem[] = [
   { to: "/", label: "Ana Sayfa", icon: House },
   { to: "/cariler", label: "Cari Hesaplar", icon: UsersRound, permission: "cari.gor" },
   { to: "/stok", label: "Stok ve Depo", icon: Package, permission: "stok.gor" },
+  { to: "/faturalar", label: "Faturalar", icon: FileText, permission: "fatura.gor" },
   { to: "/kurlar", label: "Döviz Kurları", icon: TrendingUp, permission: "kur.gor" },
 ];
 
 /** Sonraki aşamalarda gelecek bölümler; menüde "yakında" olarak görünür. */
 const UPCOMING = [
-  { label: "Faturalar", icon: FileText },
   { label: "Kasa ve Banka", icon: Wallet },
   { label: "Çek ve Senet", icon: Banknote },
   { label: "Hızlı Satış", icon: ScanBarcode },
