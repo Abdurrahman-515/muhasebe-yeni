@@ -11,7 +11,7 @@ import { ChequeLink, InvoiceLink } from "../components/InvoiceLink.tsx";
 import { Alert, Button, Card, Dialog, Input, PageHeader, Spinner, table, useToast } from "../components/ui.tsx";
 
 export function CashPage() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const canMove = can("kasa.hareket");
@@ -66,6 +66,10 @@ export function CashPage() {
 
   return (
     <div className="max-w-6xl print:max-w-none">
+      <div className="mb-3 hidden text-sm print:block">
+        <b>{me.companyName}</b> · {account ? `${CASH_ACCOUNT_TYPES[account.type]} Dökümü (${currencyLabel(account.currencyCode)})` : "Kasa ve Banka Hareketleri"} ·{" "}
+        {from ? formatDate(from) : "Başlangıç"} - {formatDate(to || todayIso())}
+      </div>
       <PageHeader
         title={account ? account.name : "Kasa ve Banka"}
         subtitle={account ? [account.bankName, account.iban].filter(Boolean).join(" · ") || undefined : "Tahsilat, ödeme, gelir, gider ve transferler"}

@@ -2,7 +2,7 @@ import { formatAmount, formatQuantity } from "../../../shared/format.ts";
 import { UNITS } from "../../../shared/validation.ts";
 import type { QuickSaleReceipt } from "../api.ts";
 
-const timeFormat = new Intl.DateTimeFormat("tr-TR", { dateStyle: "short", timeStyle: "short" });
+const timeFormat = new Intl.DateTimeFormat("tr-TR", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Istanbul" });
 
 /** Yalnızca yazdırırken görünen, 80 mm fiş yazıcısına uygun döküm. */
 export function Receipt({ sale }: { sale: QuickSaleReceipt }) {

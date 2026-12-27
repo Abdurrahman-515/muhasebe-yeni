@@ -399,7 +399,7 @@ function QuickSale({ warehouses, cashAccounts }: { warehouses: Warehouse[]; cash
   );
 }
 
-const time = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" });
+const time = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
 
 /** Bugünün toplamları üstte, son satışlar en yeniden eskiye. */
 function TodaySummary({ data }: { data: QuickSalesToday }) {
