@@ -87,9 +87,9 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
   });
 
   // ---- Fatura ekranındaki seçim listeleri ----
-  // Kasa ekranındaki tahsilat ve ödemede de kullanılır.
+  // Kasa ile çek ve senet ekranlarında da kullanılır.
   app.get("/api/invoice-accounts", async (req) => {
-    requireAnyPermission(req, ["fatura.duzenle", "kasa.hareket"]);
+    requireAnyPermission(req, ["fatura.duzenle", "kasa.hareket", "cek.duzenle"]);
     const { search } = parse(z.object({ search: z.string().max(200).default("") }), req.query);
     const rows = await db
       .select({ id: accounts.id, code: accounts.code, name: accounts.name, currencyCode: accounts.currencyCode })

@@ -1,3 +1,4 @@
+import type { ChequeAction, ChequeDirection, ChequeStatus, ChequeType } from "../../shared/cheque.ts";
 import type { InvoiceType } from "../../shared/invoice.ts";
 import type { AccountInput, AccountType, CashAccountInput, CashKind, ProductInput, ProductType, StockKind, TransactionKind, Unit } from "../../shared/validation.ts";
 
@@ -168,9 +169,10 @@ export interface Account extends AccountInput {
 export interface StatementLine {
   id: number;
   date: string;
-  kind: TransactionKind | InvoiceType | "TAHSILAT" | "ODEME";
+  kind: TransactionKind | InvoiceType | "TAHSILAT" | "ODEME" | "CEK_ALINDI" | "CEK_VERILDI" | "CEK_CIRO" | "CEK_IADE" | "CEK_KARSILIKSIZ";
   invoiceId: number | null;
   cashTransactionId: number | null;
+  chequeId: number | null;
   direction: "B" | "A";
   amount: string;
   currencyCode: string;
@@ -334,7 +336,8 @@ export interface CashAccount extends CashAccountInput {
 export interface CashLine {
   id: number;
   date: string;
-  kind: CashKind;
+  kind: CashKind | "CEK_TAHSIL" | "CEK_ODEME";
+  chequeId: number | null;
   direction: "G" | "C";
   amount: string;
   currencyCode: string;
@@ -353,4 +356,43 @@ export interface CashLine {
 export interface CashStatement {
   summary: { opening: string; incoming: string; outgoing: string; closing: string } | null;
   lines: CashLine[];
+}
+
+export interface ChequeRow {
+  id: number;
+  type: ChequeType;
+  direction: ChequeDirection;
+  status: ChequeStatus;
+  number: string;
+  accountId: number;
+  accountName: string;
+  bankName: string;
+  drawer: string;
+  date: string;
+  dueDate: string;
+  amount: string;
+  currencyCode: string;
+}
+
+export interface ChequesResponse {
+  /** Açık evrak toplamları, para birimine göre */
+  totals: { currencyCode: string; count: number; open: string; overdue: string; week: string }[];
+  total: number;
+  cheques: ChequeRow[];
+}
+
+export interface ChequeDetail extends ChequeRow {
+  exchangeRate: string;
+  notes: string;
+  /** En yeni işlem en üstte */
+  movements: {
+    id: number;
+    date: string;
+    action: ChequeAction | "GIRIS";
+    status: ChequeStatus;
+    accountName: string | null;
+    cashAccountName: string | null;
+    description: string;
+    createdByName: string | null;
+  }[];
 }

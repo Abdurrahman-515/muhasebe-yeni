@@ -159,6 +159,8 @@ export const accountTransactions = pgTable(
     invoiceId: integer().references(() => invoices.id),
     /** Hareketi oluşturan tahsilat ya da ödeme */
     cashTransactionId: integer().references(() => cashTransactions.id),
+    /** Hareketi oluşturan çek/senet işlemi */
+    chequeMovementId: integer().references(() => chequeMovements.id),
     documentNo: text().notNull().default(""),
     description: text().notNull().default(""),
     createdBy: integer().references(() => users.id),
@@ -167,6 +169,7 @@ export const accountTransactions = pgTable(
   },
   (t) => [
     index().on(t.cashTransactionId),
+    index().on(t.chequeMovementId),
     index().on(t.invoiceId),
     index().on(t.accountId, t.currencyCode, t.date),
     check("account_transactions_direction_check", sql`${t.direction} IN ('B', 'A')`),
@@ -334,7 +337,7 @@ export const cashTransactions = pgTable(
       .notNull()
       .references(() => cashAccounts.id),
     date: date({ mode: "string" }).notNull(),
-    /** TAHSILAT, ODEME, GELIR, GIDER, TRANSFER veya ACILIS */
+    /** TAHSILAT, ODEME, GELIR, GIDER, TRANSFER, ACILIS, CEK_TAHSIL veya CEK_ODEME */
     kind: varchar({ length: 20 }).notNull(),
     /** G: giriş, C: çıkış */
     direction: varchar({ length: 1 }).notNull(),
@@ -348,6 +351,8 @@ export const cashTransactions = pgTable(
     category: text().notNull().default(""),
     /** Hesaplar arası transferin çıkış ve giriş satırlarını birbirine bağlar. */
     transferId: uuid(),
+    /** Hareketi oluşturan çek/senet işlemi */
+    chequeMovementId: integer().references(() => chequeMovements.id),
     documentNo: text().notNull().default(""),
     description: text().notNull().default(""),
     createdBy: integer().references(() => users.id),
@@ -355,11 +360,71 @@ export const cashTransactions = pgTable(
   },
   (t) => [
     index().on(t.cashAccountId, t.date),
+    index().on(t.chequeMovementId),
     index().on(t.date),
     index().on(t.accountId),
     check("cash_transactions_direction_check", sql`${t.direction} IN ('G', 'C')`),
     check("cash_transactions_amount_check", sql`${t.amount} > 0`),
   ],
+);
+
+/** Alınan ve verilen çek ve senetler. */
+export const cheques = pgTable(
+  "cheques",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    /** CEK veya SENET */
+    type: varchar({ length: 10 }).notNull(),
+    /** A: alınan, V: verilen */
+    direction: varchar({ length: 1 }).notNull(),
+    /** Son işlemin getirdiği durum; adları shared/cheque.ts içinde */
+    status: varchar({ length: 20 }).notNull(),
+    number: text().notNull().default(""),
+    /** Alınan evrakta veren, verilen evrakta alan cari */
+    accountId: integer()
+      .notNull()
+      .references(() => accounts.id),
+    bankName: text().notNull().default(""),
+    /** Asıl borçlu (cariden farklıysa) */
+    drawer: text().notNull().default(""),
+    date: date({ mode: "string" }).notNull(),
+    dueDate: date({ mode: "string" }).notNull(),
+    amount: numeric({ precision: 19, scale: 2 }).notNull(),
+    currencyCode: varchar({ length: 3 })
+      .notNull()
+      .references(() => currencies.code),
+    exchangeRate: numeric({ precision: 19, scale: 6 }).notNull(),
+    notes: text().notNull().default(""),
+    createdBy: integer().references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.direction, t.status, t.dueDate),
+    index().on(t.accountId),
+    check("cheques_direction_check", sql`${t.direction} IN ('A', 'V')`),
+    check("cheques_amount_check", sql`${t.amount} > 0`),
+  ],
+);
+
+/** Çek ve senedin geçmişi: kayıt, bankaya verme, tahsil, ciro, iade, karşılıksız, ödeme. */
+export const chequeMovements = pgTable(
+  "cheque_movements",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    chequeId: integer()
+      .notNull()
+      .references(() => cheques.id),
+    date: date({ mode: "string" }).notNull(),
+    action: varchar({ length: 20 }).notNull(),
+    /** İşlemden sonraki durum */
+    status: varchar({ length: 20 }).notNull(),
+    accountId: integer().references(() => accounts.id),
+    cashAccountId: integer().references(() => cashAccounts.id),
+    description: text().notNull().default(""),
+    createdBy: integer().references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.chequeId)],
 );
 
 /** Kim, ne zaman, neyi değiştirdi. */

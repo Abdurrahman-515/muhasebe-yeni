@@ -1,11 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { currencyLabel, formatAmount, todayIso } from "../../../shared/format.ts";
 import { CASH_KINDS, type CashKind } from "../../../shared/validation.ts";
-import { api, type CashAccount, type Currency, type PickAccount } from "../api.ts";
+import { api, type CashAccount, type Currency } from "../api.ts";
 import { useForm } from "../useForm.ts";
-import { Combobox } from "./Combobox.tsx";
+import { AccountPicker } from "./AccountPicker.tsx";
 import { Alert, Button, Dialog, Field, Input, Select, Spinner, useToast } from "./ui.tsx";
 
 const COMMON_EXPENSES = ["Banka masrafı", "Elektrik", "İnternet ve telefon", "Kargo", "Kira", "Maaş", "SGK", "Su", "Vergi", "Yakıt", "Yemek"];
@@ -137,29 +136,14 @@ function CashForm({ initial, cashAccounts, onClose }: { initial: CashInitial; ca
         </Field>
         {withAccount && (
           <div className="sm:col-span-2">
-            <span className="mb-1 block text-[13px] font-medium text-slate-700">Cari *</span>
-            {account ? (
-              <div className="flex h-9 items-center justify-between rounded-md border border-slate-300 bg-slate-50 px-3">
-                <span className="truncate font-medium text-slate-900">{account.name}</span>
-                <button type="button" onClick={() => setAccount(null)} aria-label="Cariyi değiştir" className="rounded p-1 text-slate-500 hover:bg-slate-200">
-                  <X className="size-4" />
-                </button>
-              </div>
-            ) : (
-              <Combobox<PickAccount>
-                label="Cari"
-                placeholder="Cari adı, kodu veya telefonu yazın"
-                invalid={Boolean(form.errors.accountId)}
-                queryKey={["invoice-accounts"]}
-                search={(text) => api.get(`/api/invoice-accounts?${new URLSearchParams({ search: text })}`)}
-                render={(a) => <>{a.name} <span className="num text-slate-500">{a.code}</span></>}
-                onPick={(a) => {
-                  setAccount(a);
-                  form.set("accountCurrency", a.currencyCode);
-                }}
-              />
-            )}
-            {form.errors.accountId && <span className="mt-1 block text-xs text-red-600">{form.errors.accountId}</span>}
+            <AccountPicker
+              account={account}
+              error={form.errors.accountId}
+              onChange={(a) => {
+                setAccount(a);
+                if (a) form.set("accountCurrency", a.currencyCode);
+              }}
+            />
           </div>
         )}
         <Field label={v.kind === "TRANSFER" ? "Çıkan hesap *" : "Kasa / banka *"} error={form.errors.cashAccountId} className={v.kind === "TRANSFER" ? "" : "sm:col-span-2"}>
