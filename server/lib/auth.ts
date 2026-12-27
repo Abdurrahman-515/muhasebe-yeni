@@ -100,6 +100,15 @@ export function requirePermission(req: FastifyRequest, permission: Permission): 
   return user;
 }
 
+/** Verilen yetkilerden en az biri yeterlidir. */
+export function requireAnyPermission(req: FastifyRequest, permissions: Permission[]): SessionUser {
+  const user = requireUser(req);
+  if (!user.isAdmin && !permissions.some((p) => user.permissions.includes(p))) {
+    throw new AppError(403, "Bu işlem için yetkiniz yok");
+  }
+  return user;
+}
+
 /** Basit giriş denemesi sınırlayıcı: 15 dakikada 5 hatalı denemeden sonra 5 dakika bekletir. */
 export class LoginLimiter {
   private attempts = new Map<string, { count: number; first: number; blockedUntil: number }>();

@@ -18,7 +18,7 @@ import {
   warehouses,
 } from "../db/schema.ts";
 import { audit } from "../lib/audit.ts";
-import { requirePermission } from "../lib/auth.ts";
+import { requireAnyPermission, requirePermission } from "../lib/auth.ts";
 import { AppError, parse } from "../lib/errors.ts";
 import { rateOn, resolveRate } from "../lib/exchange.ts";
 import { ensureActiveWarehouse, quantityIn, signedSum, type Tx } from "../lib/stock.ts";
@@ -87,8 +87,9 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
   });
 
   // ---- Fatura ekranındaki seçim listeleri ----
+  // Kasa ekranındaki tahsilat ve ödemede de kullanılır.
   app.get("/api/invoice-accounts", async (req) => {
-    requirePermission(req, "fatura.duzenle");
+    requireAnyPermission(req, ["fatura.duzenle", "kasa.hareket"]);
     const { search } = parse(z.object({ search: z.string().max(200).default("") }), req.query);
     const rows = await db
       .select({ id: accounts.id, code: accounts.code, name: accounts.name, currencyCode: accounts.currencyCode })

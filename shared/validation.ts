@@ -272,7 +272,7 @@ const invoiceLabels = Object.fromEntries(Object.entries(INVOICE_TYPES).map(([k, 
   string
 >;
 /** Ekstrelerde görünen tüm hareket adları: elle girilenler ve faturadan gelenler. */
-export const TRANSACTION_LABELS = { ...TRANSACTION_KINDS, ...invoiceLabels };
+export const TRANSACTION_LABELS = { ...TRANSACTION_KINDS, ...invoiceLabels, TAHSILAT: "Tahsilat", ODEME: "Ödeme" };
 export const STOCK_LABELS = { ...STOCK_KINDS, ...invoiceLabels };
 
 export const invoiceLineSchema = z.object({
@@ -302,3 +302,74 @@ export const invoiceSchema = z
   })
   .refine((v) => !v.dueDate || v.dueDate >= v.date, { path: ["dueDate"], message: "Vade, fatura tarihinden önce olamaz" });
 export type InvoiceInput = z.infer<typeof invoiceSchema>;
+
+export const CASH_ACCOUNT_TYPES = { KASA: "Kasa", BANKA: "Banka" } as const;
+export type CashAccountType = keyof typeof CASH_ACCOUNT_TYPES;
+
+/** IBAN kontrol hanesi doğrulaması (mod 97). */
+export function isValidIban(value: string): boolean {
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(value) || (value.startsWith("TR") && value.length !== 26)) return false;
+  let rest = 0;
+  for (const c of value.slice(4) + value.slice(0, 4)) {
+    for (const digit of String(parseInt(c, 36))) rest = (rest * 10 + Number(digit)) % 97;
+  }
+  return rest === 1;
+}
+
+export const cashAccountSchema = z.object({
+  name: trimmed(100).min(1, "Hesap adı zorunlu"),
+  type: z.enum(["KASA", "BANKA"], "Tür seçin"),
+  currencyCode: z.string().regex(/^[A-Z]{3}$/, "Para birimi seçin"),
+  bankName: trimmed(100),
+  iban: z
+    .string()
+    .transform((v) => v.replace(/\s/g, "").toUpperCase())
+    .refine((v) => v === "" || isValidIban(v), "IBAN hatalı"),
+  active: z.boolean(),
+});
+export type CashAccountInput = z.infer<typeof cashAccountSchema>;
+
+export const CASH_KINDS = {
+  TAHSILAT: "Tahsilat (cariden para girişi)",
+  ODEME: "Ödeme (cariye para çıkışı)",
+  GIDER: "Gider",
+  GELIR: "Diğer gelir",
+  TRANSFER: "Hesaplar arası transfer",
+  ACILIS: "Açılış (devir)",
+} as const;
+export type CashKind = keyof typeof CASH_KINDS;
+/** Listelerde görünen kısa adlar */
+export const CASH_LABELS: Record<CashKind, string> = {
+  TAHSILAT: "Tahsilat", ODEME: "Ödeme", GIDER: "Gider", GELIR: "Gelir", TRANSFER: "Transfer", ACILIS: "Açılış (devir)",
+};
+
+const optionalAmount = optionalNumber(2, "Tutar geçersiz, örn: 1.250,50");
+
+export const cashTransactionSchema = z
+  .object({
+    kind: z.enum(Object.keys(CASH_KINDS) as [CashKind, ...CashKind[]], "İşlem türünü seçin"),
+    cashAccountId: z.number("Hesap seçin").int().positive("Hesap seçin"),
+    date: isoDate,
+    /** Seçilen hesabın para biriminde */
+    amount: amountValue,
+    /** Hesap dövizliyse kur; boşsa günün kuru */
+    exchangeRate: z.union([z.string().trim().length(0), rateValue], "Kur 0'dan büyük bir sayı olmalı (en fazla 6 ondalık)"),
+    /** Transferde paranın gideceği hesap */
+    toCashAccountId: z.number().int().positive().nullable(),
+    /** Tahsilat ve ödemede cari ve carinin hangi para birimindeki bakiyesine işleneceği */
+    accountId: z.number().int().positive().nullable(),
+    accountCurrency: z.string().regex(/^([A-Z]{3})?$/),
+    /** Karşı taraftaki tutar (para birimleri farklıysa); 0 ya da boşsa kurla hesaplanır */
+    otherAmount: optionalAmount,
+    category: trimmed(100),
+    documentNo: trimmed(50),
+    description: trimmed(300),
+  })
+  .superRefine((v, ctx) => {
+    const need = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if ((v.kind === "TAHSILAT" || v.kind === "ODEME") && !v.accountId) need("accountId", "Cari seçin");
+    if ((v.kind === "GELIR" || v.kind === "GIDER") && !v.category) need("category", "Kategori yazın");
+    if (v.kind === "TRANSFER" && (!v.toCashAccountId || v.toCashAccountId === v.cashAccountId)) {
+      need("toCashAccountId", "Farklı bir hesap seçin");
+    }
+  });

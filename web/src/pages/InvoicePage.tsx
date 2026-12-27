@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, Pencil, Printer } from "lucide-react";
+import { ArrowLeft, Ban, Pencil, Printer, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { currencyLabel, formatAmount, formatDate, formatPrice, formatQuantity, formatRate } from "../../../shared/format.ts";
@@ -7,6 +7,7 @@ import { INVOICE_TYPES } from "../../../shared/invoice.ts";
 import { UNITS } from "../../../shared/validation.ts";
 import { api, ApiError, type Invoice, type InvoiceParty } from "../api.ts";
 import { useAuth } from "../auth.tsx";
+import { CashDialog } from "../components/CashDialog.tsx";
 import { Alert, Badge, Button, Card, Dialog, Spinner, table, useToast } from "../components/ui.tsx";
 import { TotalRow } from "./InvoiceFormPage.tsx";
 
@@ -17,6 +18,7 @@ export function InvoicePage() {
   const toast = useToast();
   const navigate = useNavigate();
   const [cancelling, setCancelling] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const q = useQuery({
     queryKey: ["invoices", "card", id],
@@ -28,6 +30,8 @@ export function InvoicePage() {
   const invoice = q.data;
   const info = INVOICE_TYPES[invoice.type];
   const currency = currencyLabel(invoice.currencyCode);
+  // Cariyi borçlandıran faturada para bize gelir, alacaklandıranda bizden çıkar.
+  const collects = info.account === "B";
   const hasDiscount = Number(invoice.discountTotal) > 0;
 
   const cancel = async () => {
@@ -75,6 +79,11 @@ export function InvoicePage() {
           <Button variant="secondary" onClick={() => window.print()}>
             <Printer className="size-4" /> Yazdır
           </Button>
+          {!invoice.cancelled && can("kasa.hareket") && Number(invoice.grandTotal) > 0 && (
+            <Button onClick={() => setPaying(true)}>
+              <Wallet className="size-4" /> {collects ? "Tahsilat Gir" : "Ödeme Gir"}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -133,6 +142,18 @@ export function InvoicePage() {
       </Card>
       <p className="mt-3 text-xs text-slate-500">Bu döküm bilgi amaçlıdır; resmî fatura, e-Fatura veya e-Arşiv belgesi yerine geçmez.</p>
 
+      {paying && (
+        <CashDialog
+          initial={{
+            kind: collects ? "TAHSILAT" : "ODEME",
+            account: invoice.account,
+            accountCurrency: invoice.currencyCode,
+            amount: invoice.grandTotal,
+            documentNo: invoice.number,
+          }}
+          onClose={() => setPaying(false)}
+        />
+      )}
       {cancelling && (
         <Dialog
           open

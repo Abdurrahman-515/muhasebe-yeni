@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Pencil, Plus, Printer, Trash2 } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { currencyLabel, formatAmount, formatDate, formatRate, todayIso } from "../../../shared/format.ts";
@@ -7,6 +7,7 @@ import { ACCOUNT_TYPES, TRANSACTION_LABELS } from "../../../shared/validation.ts
 import { api, ApiError, type Account, type Statement, type StatementLine } from "../api.ts";
 import { useAuth } from "../auth.tsx";
 import { AccountDialog } from "../components/AccountDialog.tsx";
+import { CashDialog } from "../components/CashDialog.tsx";
 import { BalanceText } from "../components/BalanceText.tsx";
 import { InvoiceLink } from "../components/InvoiceLink.tsx";
 import { TransactionDialog } from "../components/TransactionDialog.tsx";
@@ -36,6 +37,7 @@ function AccountDetail({ account }: { account: Account }) {
   const [editingCard, setEditingCard] = useState(false);
   const [moving, setMoving] = useState<{ line?: StatementLine } | null>(null);
   const [deleting, setDeleting] = useState<{ line?: StatementLine } | null>(null);
+  const [paying, setPaying] = useState<"TAHSILAT" | "ODEME" | null>(null);
   const [busy, setBusy] = useState(false);
 
   const params = new URLSearchParams({ currency, ...(from && { from }), ...(to && { to }) }).toString();
@@ -108,6 +110,16 @@ function AccountDetail({ account }: { account: Account }) {
               </Button>
               <Button variant="secondary" onClick={() => setEditingCard(true)}>
                 <Pencil className="size-4" /> Kartı Düzenle
+              </Button>
+            </>
+          )}
+          {can("kasa.hareket") && account.active && (
+            <>
+              <Button variant="secondary" onClick={() => setPaying("TAHSILAT")}>
+                <ArrowDownLeft className="size-4" /> Tahsilat
+              </Button>
+              <Button variant="secondary" onClick={() => setPaying("ODEME")}>
+                <ArrowUpRight className="size-4" /> Ödeme
               </Button>
             </>
           )}
@@ -189,7 +201,7 @@ function AccountDetail({ account }: { account: Account }) {
                     {foreign && <td className={`${table.td} num text-right text-slate-500`}>{formatAmount(l.baseAmount)}</td>}
                     {canMove && (
                       <td className={`${table.td} text-right whitespace-nowrap print:hidden`}>
-                        {l.invoiceId === null && (
+                        {l.invoiceId === null && l.cashTransactionId === null && (
                           <>
                             <Button variant="ghost" className="h-8 px-2" onClick={() => setMoving({ line: l })} aria-label="Hareketi düzenle">
                               <Pencil className="size-4" />
@@ -223,6 +235,9 @@ function AccountDetail({ account }: { account: Account }) {
         </Card>
       )}
 
+      {paying && (
+        <CashDialog initial={{ kind: paying, account, accountCurrency: currency }} onClose={() => setPaying(null)} />
+      )}
       {editingCard && <AccountDialog account={account} onClose={() => setEditingCard(false)} />}
       {moving && (
         <TransactionDialog

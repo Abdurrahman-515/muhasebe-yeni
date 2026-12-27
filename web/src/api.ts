@@ -1,5 +1,5 @@
 import type { InvoiceType } from "../../shared/invoice.ts";
-import type { AccountInput, AccountType, ProductInput, ProductType, StockKind, TransactionKind, Unit } from "../../shared/validation.ts";
+import type { AccountInput, AccountType, CashAccountInput, CashKind, ProductInput, ProductType, StockKind, TransactionKind, Unit } from "../../shared/validation.ts";
 
 export class ApiError extends Error {
   constructor(
@@ -168,8 +168,9 @@ export interface Account extends AccountInput {
 export interface StatementLine {
   id: number;
   date: string;
-  kind: TransactionKind | InvoiceType;
+  kind: TransactionKind | InvoiceType | "TAHSILAT" | "ODEME";
   invoiceId: number | null;
+  cashTransactionId: number | null;
   direction: "B" | "A";
   amount: string;
   currencyCode: string;
@@ -323,4 +324,33 @@ export interface PickProduct {
   /** Fatura para biriminde; kur yoksa boş */
   unitPrice: string | null;
   quantity: string;
+}
+
+export interface CashAccount extends CashAccountInput {
+  id: number;
+  balance: string;
+}
+
+export interface CashLine {
+  id: number;
+  date: string;
+  kind: CashKind;
+  direction: "G" | "C";
+  amount: string;
+  currencyCode: string;
+  cashAccountId: number;
+  cashAccountName: string;
+  accountId: number | null;
+  accountName: string | null;
+  category: string;
+  documentNo: string;
+  description: string;
+  createdByName: string | null;
+  /** Yalnızca tek hesap seçiliyken */
+  balance: string | null;
+}
+
+export interface CashStatement {
+  summary: { opening: string; incoming: string; outgoing: string; closing: string } | null;
+  lines: CashLine[];
 }

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { ADMIN_ROLE_NAME, ALL_PERMISSIONS } from "../../shared/permissions.ts";
 import type { Db } from "./client.ts";
-import { currencies, roles, warehouses } from "./schema.ts";
+import { cashAccounts, currencies, roles, warehouses } from "./schema.ts";
 
 /** Her açılışta çalışır; eksik temel kayıtları ekler, var olanlara dokunmaz (Yönetici yetkileri hariç). */
 export async function seed(db: Db) {
@@ -19,6 +19,10 @@ export async function seed(db: Db) {
   // Hiç depo yoksa stok girilebilmesi için bir tane açılır.
   await db.execute(
     sql`INSERT INTO ${warehouses} (name) SELECT 'Merkez Depo' WHERE NOT EXISTS (SELECT 1 FROM ${warehouses})`,
+  );
+
+  await db.execute(
+    sql`INSERT INTO ${cashAccounts} (name, type, currency_code) SELECT 'Merkez Kasa', 'KASA', 'TRY' WHERE NOT EXISTS (SELECT 1 FROM ${cashAccounts})`,
   );
 
   // Yönetici rolü her zaman tüm yetkilere sahiptir; yeni bölümler eklendikçe yetkileri de güncellenir.

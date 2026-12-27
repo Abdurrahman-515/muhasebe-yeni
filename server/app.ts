@@ -10,6 +10,7 @@ import { registerErrorHandler } from "./lib/errors.ts";
 import { accountRoutes } from "./routes/accounts.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { cashRoutes } from "./routes/cash.ts";
 import { invoiceRoutes } from "./routes/invoices.ts";
 import { productRoutes } from "./routes/products.ts";
 import { rateRoutes } from "./routes/rates.ts";
@@ -35,6 +36,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean } = {}) {
   accountRoutes(app, db);
   productRoutes(app, db);
   invoiceRoutes(app, db);
+  cashRoutes(app, db);
 
   app.all("/api/*", async (_req, reply) => reply.status(404).send({ error: "Bulunamadı" }));
 
