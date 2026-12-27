@@ -29,6 +29,14 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    label: "Kasa ve Banka",
+    permissions: [
+      { key: "kasa.gor", label: "Kasa ve banka hareketlerini, bakiyelerini görme" },
+      { key: "kasa.hareket", label: "Tahsilat, ödeme, gelir, gider ve transfer girme; hareket silme" },
+      { key: "kasa.yonet", label: "Kasa ve banka hesabı ekleme, değiştirme ve silme" },
+    ],
+  },
+  {
     label: "Ayarlar",
     permissions: [
       { key: "firma.duzenle", label: "Firma bilgilerini değiştirme" },

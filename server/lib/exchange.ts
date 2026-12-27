@@ -3,13 +3,16 @@ import type { Db } from "../db/client.ts";
 import { currencies, exchangeRates } from "../db/schema.ts";
 import { AppError } from "./errors.ts";
 
-export async function ensureCurrency(db: Db, code: string) {
+/** Veritabanı ya da açık işlem (transaction) */
+type Reader = Pick<Db, "select">;
+
+export async function ensureCurrency(db: Reader, code: string) {
   const [row] = await db.select({ code: currencies.code }).from(currencies).where(eq(currencies.code, code));
   if (!row) throw new AppError(400, "Para birimi bulunamadı", { currencyCode: "Para birimi bulunamadı" });
 }
 
 /** Verilen tarihte geçerli döviz alış kuru (o güne kadarki en son kur); yoksa null. */
-export async function rateOn(db: Db, currency: string, date: string): Promise<string | null> {
+export async function rateOn(db: Reader, currency: string, date: string): Promise<string | null> {
   if (currency === "TRY") return "1";
   const [rate] = await db
     .select({ value: exchangeRates.forexBuying })
@@ -21,7 +24,7 @@ export async function rateOn(db: Db, currency: string, date: string): Promise<st
 }
 
 /** İşlemin kuru: TL için 1, elle girilmişse o, girilmemişse günün kuru. */
-export async function resolveRate(db: Db, input: { currencyCode: string; exchangeRate: string; date: string }) {
+export async function resolveRate(db: Reader, input: { currencyCode: string; exchangeRate: string; date: string }) {
   await ensureCurrency(db, input.currencyCode);
   if (input.currencyCode !== "TRY" && input.exchangeRate) return input.exchangeRate;
   const rate = await rateOn(db, input.currencyCode, input.date);

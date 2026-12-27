@@ -8,6 +8,7 @@ import {
   History,
   House,
   KeyRound,
+  Landmark,
   LogOut,
   Menu,
   Package,
@@ -40,12 +41,12 @@ const MAIN: NavItem[] = [
   { to: "/cariler", label: "Cari Hesaplar", icon: UsersRound, permission: "cari.gor" },
   { to: "/stok", label: "Stok ve Depo", icon: Package, permission: "stok.gor" },
   { to: "/faturalar", label: "Faturalar", icon: FileText, permission: "fatura.gor" },
+  { to: "/kasa", label: "Kasa ve Banka", icon: Wallet, permission: "kasa.gor" },
   { to: "/kurlar", label: "Döviz Kurları", icon: TrendingUp, permission: "kur.gor" },
 ];
 
 /** Sonraki aşamalarda gelecek bölümler; menüde "yakında" olarak görünür. */
 const UPCOMING = [
-  { label: "Kasa ve Banka", icon: Wallet },
   { label: "Çek ve Senet", icon: Banknote },
   { label: "Hızlı Satış", icon: ScanBarcode },
   { label: "Raporlar", icon: BarChart3 },
@@ -54,6 +55,7 @@ const UPCOMING = [
 const SETTINGS: NavItem[] = [
   { to: "/ayarlar/firma", label: "Firma Bilgileri", icon: Building2 },
   { to: "/ayarlar/depolar", label: "Depolar", icon: Warehouse, permission: "depo.yonet" },
+  { to: "/ayarlar/kasalar", label: "Kasa ve Banka Hesapları", icon: Landmark, permission: "kasa.yonet" },
   { to: "/ayarlar/kullanicilar", label: "Kullanıcılar", icon: Users, permission: "kullanici.yonet" },
   { to: "/ayarlar/roller", label: "Roller ve Yetkiler", icon: ShieldCheck, permission: "kullanici.yonet" },
   { to: "/ayarlar/islem-gecmisi", label: "İşlem Geçmişi", icon: History, permission: "islem_gecmisi.gor" },

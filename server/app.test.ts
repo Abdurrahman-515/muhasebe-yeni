@@ -542,6 +542,112 @@ describe("kurulum, giriş ve yetkiler", () => {
     });
   });
 
+  describe("kasa ve banka", () => {
+    const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object, cookie = admin) =>
+      app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+    const card = { name: "TL Banka", type: "BANKA", currencyCode: "TRY", bankName: "Deneme Bank", iban: "", active: true };
+    let kasa = 0;
+    let bank = 0;
+    let usdBank = 0;
+    let account = 0;
+    const post = (x: object) =>
+      call("POST", "/api/cash-transactions", {
+        kind: "TAHSILAT", cashAccountId: kasa, date: "2026-12-20", amount: "100", exchangeRate: "", toCashAccountId: null,
+        accountId: null, accountCurrency: "", otherAmount: "", category: "", documentNo: "", description: "", ...x,
+      });
+    const balances = async () =>
+      Object.fromEntries((await call("GET", "/api/cash-accounts")).json().map((a: { id: number; balance: string }) => [a.id, Number(a.balance)]));
+    const owed = async () => (await call("GET", `/api/accounts/${account}`)).json().balances;
+
+    it("hazır kasa gelir; hesap eklenir, hatalı IBAN reddedilir", async () => {
+      const list = (await call("GET", "/api/cash-accounts")).json();
+      expect(list).toMatchObject([{ name: "Merkez Kasa", type: "KASA", currencyCode: "TRY" }]);
+      kasa = list[0].id;
+      expect((await call("POST", "/api/cash-accounts", { ...card, iban: "TR33 0006 1005 1978 6457 8413 27" })).statusCode).toBe(400);
+      const ok = await call("POST", "/api/cash-accounts", { ...card, iban: "tr33 0006 1005 1978 6457 8413 26" });
+      expect(ok.statusCode).toBe(200);
+      bank = ok.json().id;
+      usdBank = (await call("POST", "/api/cash-accounts", { ...card, name: "USD Banka", currencyCode: "USD" })).json().id;
+      account = (
+        await call("POST", "/api/accounts", {
+          code: "", name: "Kasa Carisi", type: "HER_IKISI", contactName: "", taxOffice: "", taxNumber: "", address: "", district: "",
+          city: "", phone: "", email: "", notes: "", currencyCode: "TRY", active: true,
+        })
+      ).json().id;
+    });
+
+    it("tahsilat kasayı artırır, carinin borcunu azaltır; ödeme tersini yapar", async () => {
+      expect((await post({})).json().fields.accountId).toBeTruthy();
+      expect((await post({ accountId: account, amount: "1.000" })).statusCode).toBe(200);
+      expect(await owed()).toEqual([{ currencyCode: "TRY", balance: "-1000.00" }]);
+      expect((await post({ kind: "ODEME", accountId: account, amount: "400" })).statusCode).toBe(200);
+      expect(await owed()).toEqual([{ currencyCode: "TRY", balance: "-600.00" }]);
+      expect((await balances())[kasa]).toBe(600);
+    });
+
+    it("kasa eksiye düşmez, banka düşebilir", async () => {
+      const res = await post({ kind: "GIDER", category: "Kira", amount: "600,01" });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().fields.amount).toBe("Kasada 600,00 var");
+      expect((await post({ kind: "GIDER", cashAccountId: bank, category: "Kira", amount: "50" })).statusCode).toBe(200);
+      expect((await post({ kind: "GIDER", cashAccountId: bank, amount: "50" })).json().fields.category).toBeTruthy();
+      const results = await Promise.all([1, 2, 3].map(() => post({ kind: "GIDER", category: "Yakıt", amount: "250" })));
+      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 200, 400]);
+      expect(await balances()).toMatchObject({ [kasa]: 100, [bank]: -50 });
+    });
+
+    it("transfer iki hesaba işler; dövizde kurla ya da yazılan tutarla çevirir", async () => {
+      await post({ kind: "ACILIS", cashAccountId: usdBank, amount: "1000" });
+      expect((await post({ kind: "TRANSFER", toCashAccountId: kasa })).statusCode).toBe(400);
+      expect((await post({ kind: "TRANSFER", toCashAccountId: bank, amount: "60" })).statusCode).toBe(200);
+      expect((await post({ kind: "TRANSFER", cashAccountId: usdBank, toCashAccountId: bank, amount: "10" })).statusCode).toBe(200);
+      expect(await balances()).toMatchObject({ [kasa]: 40, [bank]: 431, [usdBank]: 990 });
+      await post({ kind: "TRANSFER", cashAccountId: usdBank, toCashAccountId: bank, amount: "10", otherAmount: "419" });
+      expect(await balances()).toMatchObject({ [bank]: 850, [usdBank]: 980 });
+    });
+
+    it("TL tahsilat carinin döviz bakiyesine işlenebilir", async () => {
+      const res = await post({ cashAccountId: bank, accountId: account, accountCurrency: "USD", amount: "842" });
+      expect(res.statusCode).toBe(200);
+      expect(await owed()).toEqual([
+        { currencyCode: "TRY", balance: "-600.00" },
+        { currencyCode: "USD", balance: "-20.00" },
+      ]);
+      const line = (await call("GET", `/api/accounts/${account}/statement?currency=USD`)).json().lines[0];
+      expect(line).toMatchObject({ kind: "TAHSILAT", exchangeRate: "42.100000", baseAmount: "842.00" });
+      // Cariden silinemez, kasadan silinince cariden de kalkar
+      expect((await call("DELETE", `/api/account-transactions/${line.id}`)).statusCode).toBe(400);
+      expect((await call("DELETE", `/api/cash-transactions/${res.json().id}`)).statusCode).toBe(200);
+      expect(await owed()).toEqual([{ currencyCode: "TRY", balance: "-600.00" }]);
+    });
+
+    it("ekstre en yeniden eskiye gelir; bakiye ve devir doğrudur", async () => {
+      await post({ kind: "GELIR", category: "Faiz", amount: "5", date: "2026-12-24" });
+      const s = (await call("GET", `/api/cash-transactions?cashAccount=${kasa}&from=2026-12-21`)).json();
+      expect(s.summary).toEqual({ opening: "40.00", incoming: "5.00", outgoing: "0.00", closing: "45.00" });
+      const all = (await call("GET", `/api/cash-transactions?cashAccount=${kasa}`)).json().lines;
+      expect(all[0]).toMatchObject({ kind: "GELIR", balance: "45.00" });
+      expect(all.at(-1)).toMatchObject({ kind: "TAHSILAT", balance: "1000.00", accountName: "Kasa Carisi" });
+      expect((await call("GET", "/api/cash-transactions")).json().lines[0]).toMatchObject({ kind: "GELIR", balance: null });
+      expect((await call("GET", "/api/cash-categories")).json().map((c: { category: string }) => c.category)).toEqual(["Faiz", "Kira", "Yakıt"]);
+      // Harcanmış paranın girişi silinemez; transferin iki yanı birlikte silinir
+      expect((await call("DELETE", `/api/cash-transactions/${all.at(-1).id}`)).statusCode).toBe(400);
+      const transfer = all.find((l: { kind: string }) => l.kind === "TRANSFER").id;
+      expect((await call("DELETE", `/api/cash-transactions/${transfer}`)).statusCode).toBe(200);
+      expect(await balances()).toMatchObject({ [kasa]: 105, [bank]: 790 });
+    });
+
+    it("hesap kısıtları ve yetkiler", async () => {
+      expect((await call("PUT", `/api/cash-accounts/${bank}`, { ...card, currencyCode: "USD" })).statusCode).toBe(400);
+      expect((await call("PUT", `/api/cash-accounts/${bank}`, { ...card, active: false })).statusCode).toBe(400);
+      expect((await call("DELETE", `/api/cash-accounts/${bank}`)).statusCode).toBe(400);
+      const can = cookieOf(await call("POST", "/api/auth/login", { username: "can", password: "can1234" }));
+      expect((await call("GET", "/api/cash-accounts", undefined, can)).statusCode).toBe(403);
+      expect((await call("GET", "/api/cash-transactions", undefined, can)).statusCode).toBe(403);
+      expect((await call("POST", "/api/cash-transactions", {}, can)).statusCode).toBe(403);
+    });
+  });
+
   it("form ile gönderilen (JSON olmayan) istekleri reddeder", async () => {
     const res = await app.inject({
       method: "POST",

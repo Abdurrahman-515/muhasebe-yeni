@@ -29,6 +29,13 @@
       "when": 1798398136515,
       "tag": "0003_faturalar",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798400876647,
+      "tag": "0004_kasa_banka",
+      "breakpoints": true
     }
   ]
 }

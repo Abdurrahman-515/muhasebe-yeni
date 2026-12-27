@@ -183,6 +183,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
         documentNo: accountTransactions.documentNo,
         description: accountTransactions.description,
         invoiceId: accountTransactions.invoiceId,
+        cashTransactionId: accountTransactions.cashTransactionId,
         createdByName: users.fullName,
       })
       .from(accountTransactions)
@@ -254,6 +255,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
       const [current] = await tx.select().from(accountTransactions).where(eq(accountTransactions.id, id)).for("update");
       if (!current) throw new AppError(404, "Hareket bulunamadı");
       if (current.invoiceId) throw new AppError(400, "Faturadan gelen hareket buradan değiştirilemez; faturayı düzenleyin");
+      if (current.cashTransactionId) throw new AppError(400, "Tahsilat ve ödemeler Kasa ve Banka bölümünden silinip yeniden girilir");
       await tx
         .update(accountTransactions)
         .set({ ...values, updatedAt: new Date() })
@@ -277,6 +279,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
       const [row] = await tx.delete(accountTransactions).where(eq(accountTransactions.id, id)).returning();
       if (!row) throw new AppError(404, "Hareket bulunamadı");
       if (row.invoiceId) throw new AppError(400, "Faturadan gelen hareket buradan silinemez; faturayı iptal edin");
+      if (row.cashTransactionId) throw new AppError(400, "Tahsilat ve ödemeler Kasa ve Banka bölümünden silinir");
       await audit(tx, { userId: me.id, action: "sil", entity: "cari_hareket", entityId: id, details: row, ip: req.ip });
     });
     return { ok: true };

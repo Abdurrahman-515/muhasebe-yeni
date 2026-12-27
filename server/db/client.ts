@@ -8,6 +8,10 @@ export type Db = ReturnType<typeof createDb>["db"];
 
 export function createDb(url: string) {
   const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // Boştaki bir bağlantı koparsa (ör. veritabanı kapanırken) program çökmesin; havuz gerektiğinde yenisini açar.
+  // Sorgu sırasındaki hatalar bundan etkilenmez, sorguyu yapan yere ulaşır.
+  pool.on("error", (err) => console.error("Veritabanı bağlantısı koptu:", err.message));
+  pool.on("connect", (client) => client.on("error", () => {}));
   const db = drizzle({ client: pool, schema, casing: "snake_case" });
   return { db, pool };
 }

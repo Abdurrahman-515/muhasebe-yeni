@@ -157,6 +157,8 @@ export const accountTransactions = pgTable(
     baseAmount: numeric({ precision: 19, scale: 2 }).notNull(),
     /** Hareketi oluşturan fatura; elle girilenlerde boş */
     invoiceId: integer().references(() => invoices.id),
+    /** Hareketi oluşturan tahsilat ya da ödeme */
+    cashTransactionId: integer().references(() => cashTransactions.id),
     documentNo: text().notNull().default(""),
     description: text().notNull().default(""),
     createdBy: integer().references(() => users.id),
@@ -164,6 +166,7 @@ export const accountTransactions = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index().on(t.cashTransactionId),
     index().on(t.invoiceId),
     index().on(t.accountId, t.currencyCode, t.date),
     check("account_transactions_direction_check", sql`${t.direction} IN ('B', 'A')`),
@@ -305,6 +308,58 @@ export const invoiceLines = pgTable(
     totalAmount: numeric({ precision: 19, scale: 2 }).notNull(),
   },
   (t) => [index().on(t.invoiceId), index().on(t.productId)],
+);
+
+/** Kasalar ve banka hesapları. Her hesap tek para birimiyle çalışır. */
+export const cashAccounts = pgTable("cash_accounts", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull().unique(),
+  /** KASA veya BANKA; kasa eksiye düşemez, banka hesabı düşebilir. */
+  type: varchar({ length: 10 }).notNull(),
+  currencyCode: varchar({ length: 3 })
+    .notNull()
+    .references(() => currencies.code),
+  bankName: text().notNull().default(""),
+  iban: varchar({ length: 34 }).notNull().default(""),
+  active: boolean().notNull().default(true),
+  createdAt: createdAt(),
+});
+
+/** Kasa ve banka hareketleri. Bakiye saklanmaz, her zaman bu tablodan hesaplanır. */
+export const cashTransactions = pgTable(
+  "cash_transactions",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    cashAccountId: integer()
+      .notNull()
+      .references(() => cashAccounts.id),
+    date: date({ mode: "string" }).notNull(),
+    /** TAHSILAT, ODEME, GELIR, GIDER, TRANSFER veya ACILIS */
+    kind: varchar({ length: 20 }).notNull(),
+    /** G: giriş, C: çıkış */
+    direction: varchar({ length: 1 }).notNull(),
+    /** Hesabın para biriminde */
+    amount: numeric({ precision: 19, scale: 2 }).notNull(),
+    exchangeRate: numeric({ precision: 19, scale: 6 }).notNull(),
+    baseAmount: numeric({ precision: 19, scale: 2 }).notNull(),
+    /** Tahsilat ve ödemede cari */
+    accountId: integer().references(() => accounts.id),
+    /** Gelir ve giderde kategori (kira, elektrik vb.) */
+    category: text().notNull().default(""),
+    /** Hesaplar arası transferin çıkış ve giriş satırlarını birbirine bağlar. */
+    transferId: uuid(),
+    documentNo: text().notNull().default(""),
+    description: text().notNull().default(""),
+    createdBy: integer().references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.cashAccountId, t.date),
+    index().on(t.date),
+    index().on(t.accountId),
+    check("cash_transactions_direction_check", sql`${t.direction} IN ('G', 'C')`),
+    check("cash_transactions_amount_check", sql`${t.amount} > 0`),
+  ],
 );
 
 /** Kim, ne zaman, neyi değiştirdi. */
