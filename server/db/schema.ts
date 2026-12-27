@@ -144,7 +144,7 @@ export const accountTransactions = pgTable(
       .notNull()
       .references(() => accounts.id),
     date: date({ mode: "string" }).notNull(),
-    /** ACILIS veya DEKONT; sonraki aşamalarda fatura, tahsilat vb. eklenecek. */
+    /** ACILIS, DEKONT ya da fatura türü (SATIS, ALIS, ...); sonraki aşamalarda tahsilat vb. eklenecek. */
     kind: varchar({ length: 20 }).notNull(),
     /** B: borç (cari bize borçlanır), A: alacak (cari bizden alacaklanır) */
     direction: varchar({ length: 1 }).notNull(),
@@ -155,6 +155,8 @@ export const accountTransactions = pgTable(
     exchangeRate: numeric({ precision: 19, scale: 6 }).notNull(),
     /** İşlem tarihindeki kurla TL karşılığı */
     baseAmount: numeric({ precision: 19, scale: 2 }).notNull(),
+    /** Hareketi oluşturan fatura; elle girilenlerde boş */
+    invoiceId: integer().references(() => invoices.id),
     documentNo: text().notNull().default(""),
     description: text().notNull().default(""),
     createdBy: integer().references(() => users.id),
@@ -162,6 +164,7 @@ export const accountTransactions = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index().on(t.invoiceId),
     index().on(t.accountId, t.currencyCode, t.date),
     check("account_transactions_direction_check", sql`${t.direction} IN ('B', 'A')`),
     check("account_transactions_amount_check", sql`${t.amount} > 0`),
@@ -219,24 +222,89 @@ export const stockMovements = pgTable(
       .notNull()
       .references(() => warehouses.id),
     date: date({ mode: "string" }).notNull(),
-    /** ACILIS, GIRIS, CIKIS, FIRE, SAYIM, TRANSFER; sonraki aşamalarda fatura vb. eklenecek. */
+    /** ACILIS, GIRIS, CIKIS, FIRE, SAYIM, TRANSFER ya da fatura türü (SATIS, ALIS, ...) */
     kind: varchar({ length: 20 }).notNull(),
     /** G: giriş, C: çıkış */
     direction: varchar({ length: 1 }).notNull(),
     quantity: numeric({ precision: 19, scale: 3 }).notNull(),
     /** Depolar arası transferin çıkış ve giriş satırlarını birbirine bağlar. */
     transferId: uuid(),
+    /** Hareketi oluşturan fatura; elle girilenlerde boş */
+    invoiceId: integer().references(() => invoices.id),
     documentNo: text().notNull().default(""),
     description: text().notNull().default(""),
     createdBy: integer().references(() => users.id),
     createdAt: createdAt(),
   },
   (t) => [
+    index().on(t.invoiceId),
     index().on(t.productId, t.date),
     index().on(t.warehouseId),
     check("stock_movements_direction_check", sql`${t.direction} IN ('G', 'C')`),
     check("stock_movements_quantity_check", sql`${t.quantity} > 0`),
   ],
+);
+
+/** Faturalar. Tutarlar fatura para birimindedir; iptal edilen fatura silinmez, cari ve stok etkisi kaldırılır. */
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    /** SATIS, ALIS, SATIS_IADE veya ALIS_IADE */
+    type: varchar({ length: 20 }).notNull(),
+    number: varchar({ length: 30 }).notNull(),
+    accountId: integer()
+      .notNull()
+      .references(() => accounts.id),
+    warehouseId: integer()
+      .notNull()
+      .references(() => warehouses.id),
+    date: date({ mode: "string" }).notNull(),
+    dueDate: date({ mode: "string" }).notNull(),
+    currencyCode: varchar({ length: 3 })
+      .notNull()
+      .references(() => currencies.code),
+    exchangeRate: numeric({ precision: 19, scale: 6 }).notNull(),
+    /** Satırlardaki birim fiyatlara KDV dahil mi */
+    vatIncluded: boolean().notNull(),
+    discountTotal: numeric({ precision: 19, scale: 2 }).notNull(),
+    netTotal: numeric({ precision: 19, scale: 2 }).notNull(),
+    vatTotal: numeric({ precision: 19, scale: 2 }).notNull(),
+    grandTotal: numeric({ precision: 19, scale: 2 }).notNull(),
+    /** Genel toplamın TL karşılığı */
+    baseTotal: numeric({ precision: 19, scale: 2 }).notNull(),
+    notes: text().notNull().default(""),
+    cancelledAt: timestamp({ withTimezone: true }),
+    createdBy: integer().references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.date), index().on(t.accountId)],
+);
+
+export const invoiceLines = pgTable(
+  "invoice_lines",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    invoiceId: integer()
+      .notNull()
+      .references(() => invoices.id, { onDelete: "cascade" }),
+    position: smallint().notNull(),
+    productId: integer()
+      .notNull()
+      .references(() => products.id),
+    /** Faturada yazan ad ve birim; kart sonradan değişse de fatura değişmez. */
+    description: text().notNull(),
+    unit: varchar({ length: 10 }).notNull(),
+    quantity: numeric({ precision: 19, scale: 3 }).notNull(),
+    unitPrice: numeric({ precision: 19, scale: 4 }).notNull(),
+    discountRate: numeric({ precision: 5, scale: 2 }).notNull(),
+    vatRate: smallint().notNull(),
+    netAmount: numeric({ precision: 19, scale: 2 }).notNull(),
+    vatAmount: numeric({ precision: 19, scale: 2 }).notNull(),
+    totalAmount: numeric({ precision: 19, scale: 2 }).notNull(),
+  },
+  (t) => [index().on(t.invoiceId), index().on(t.productId)],
 );
 
 /** Kim, ne zaman, neyi değiştirdi. */

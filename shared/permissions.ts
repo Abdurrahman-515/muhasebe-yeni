@@ -21,6 +21,14 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    label: "Faturalar",
+    permissions: [
+      { key: "fatura.gor", label: "Faturaları görme" },
+      { key: "fatura.duzenle", label: "Fatura kesme ve değiştirme (cari ve stoğu da etkiler)" },
+      { key: "fatura.iptal", label: "Fatura iptal etme" },
+    ],
+  },
+  {
     label: "Ayarlar",
     permissions: [
       { key: "firma.duzenle", label: "Firma bilgilerini değiştirme" },

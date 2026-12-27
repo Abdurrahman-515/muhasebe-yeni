@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseAmount, parseDecimal } from "./format.ts";
+import { INVOICE_TYPES, type InvoiceType } from "./invoice.ts";
 import { ALL_PERMISSIONS } from "./permissions.ts";
 
 /** 10 haneli vergi kimlik numarası kontrol hanesi doğrulaması. */
@@ -265,3 +266,39 @@ export const stockMovementSchema = z
       ctx.addIssue({ code: "custom", path: ["toWarehouseId"], message: "Farklı bir hedef depo seçin" });
     }
   });
+
+const invoiceLabels = Object.fromEntries(Object.entries(INVOICE_TYPES).map(([k, v]) => [k, v.label])) as Record<
+  InvoiceType,
+  string
+>;
+/** Ekstrelerde görünen tüm hareket adları: elle girilenler ve faturadan gelenler. */
+export const TRANSACTION_LABELS = { ...TRANSACTION_KINDS, ...invoiceLabels };
+export const STOCK_LABELS = { ...STOCK_KINDS, ...invoiceLabels };
+
+export const invoiceLineSchema = z.object({
+  productId: z.number().int().positive("Ürün seçin"),
+  description: trimmed(250).min(1, "Ad zorunlu"),
+  quantity: optionalNumber(3, "Miktar geçersiz").refine((v) => Number(v) > 0, "Miktar 0'dan büyük olmalı"),
+  unitPrice: price,
+  discountRate: optionalNumber(2, "İskonto geçersiz").refine((v) => Number(v) <= 100, "İskonto en çok %100"),
+  vatRate: z.number().refine((v) => VAT_RATES.includes(v), "KDV oranı seçin"),
+});
+
+export const invoiceSchema = z
+  .object({
+    type: z.enum(Object.keys(INVOICE_TYPES) as [InvoiceType, ...InvoiceType[]], "Fatura türünü seçin"),
+    /** Boş bırakılırsa sıradaki numara verilir. */
+    number: trimmed(30),
+    accountId: z.number("Cari seçin").int().positive("Cari seçin"),
+    warehouseId: z.number("Depo seçin").int().positive("Depo seçin"),
+    date: isoDate,
+    /** Boşsa fatura tarihi */
+    dueDate: z.union([z.literal(""), isoDate], "Geçersiz tarih"),
+    currencyCode: z.string().regex(/^[A-Z]{3}$/, "Para birimi seçin"),
+    exchangeRate: z.union([z.string().trim().length(0), rateValue], "Kur 0'dan büyük bir sayı olmalı (en fazla 6 ondalık)"),
+    vatIncluded: z.boolean(),
+    notes: trimmed(1000),
+    lines: z.array(invoiceLineSchema).min(1, "En az bir ürün ekleyin").max(500, "En çok 500 satır girilebilir"),
+  })
+  .refine((v) => !v.dueDate || v.dueDate >= v.date, { path: ["dueDate"], message: "Vade, fatura tarihinden önce olamaz" });
+export type InvoiceInput = z.infer<typeof invoiceSchema>;

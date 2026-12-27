@@ -3,9 +3,10 @@ import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { currencyLabel, formatDate, formatPrice, formatQuantity, todayIso } from "../../../shared/format.ts";
-import { PRODUCT_TYPES, STOCK_KINDS, UNITS } from "../../../shared/validation.ts";
+import { PRODUCT_TYPES, STOCK_LABELS, UNITS } from "../../../shared/validation.ts";
 import { api, ApiError, type Product, type ProductsResponse, type StockLine, type StockStatement, type Warehouse } from "../api.ts";
 import { useAuth } from "../auth.tsx";
+import { InvoiceLink } from "../components/InvoiceLink.tsx";
 import { ProductDialog } from "../components/ProductDialog.tsx";
 import { StockDialog } from "../components/StockDialog.tsx";
 import { Alert, Badge, Button, Card, Dialog, Input, Spinner, table, useToast } from "../components/ui.tsx";
@@ -184,7 +185,7 @@ function ProductDetail({ product }: { product: Product }) {
                 {s.lines.toReversed().map((l) => (
                   <tr key={l.id} className={table.row} title={l.createdByName ? `Kaydeden: ${l.createdByName}` : undefined}>
                     <td className={`${table.td} num whitespace-nowrap`}>{formatDate(l.date)}</td>
-                    <td className={table.td}>{STOCK_KINDS[l.kind]}</td>
+                    <td className={table.td}><InvoiceLink id={l.invoiceId}>{STOCK_LABELS[l.kind]}</InvoiceLink></td>
                     <td className={table.td}>{l.warehouseName}</td>
                     <td className={table.td}>
                       {l.description || (l.documentNo ? "" : "—")}
@@ -195,9 +196,11 @@ function ProductDetail({ product }: { product: Product }) {
                     <td className={`${table.td} num text-right font-medium`}>{formatQuantity(l.balance)}</td>
                     {canMove && (
                       <td className={`${table.td} text-right`}>
-                        <Button variant="ghost" className="h-8 px-2" onClick={() => setDeleting({ line: l })} aria-label="Hareketi sil">
-                          <Trash2 className="size-4" />
-                        </Button>
+                        {l.invoiceId === null && (
+                          <Button variant="ghost" className="h-8 px-2" onClick={() => setDeleting({ line: l })} aria-label="Hareketi sil">
+                            <Trash2 className="size-4" />
+                          </Button>
+                        )}
                       </td>
                     )}
                   </tr>
