@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   date,
   index,
   integer,
@@ -103,6 +104,67 @@ export const exchangeRates = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique().on(t.currencyCode, t.date)],
+);
+
+/** Cari hesap kartları (müşteri ve tedarikçiler). */
+export const accounts = pgTable("accounts", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  code: varchar({ length: 30 }).notNull().unique(),
+  name: text().notNull(),
+  /** MUSTERI, TEDARIKCI veya HER_IKISI */
+  type: varchar({ length: 10 }).notNull(),
+  contactName: text().notNull().default(""),
+  taxOffice: text().notNull().default(""),
+  taxNumber: varchar({ length: 11 }).notNull().default(""),
+  address: text().notNull().default(""),
+  district: text().notNull().default(""),
+  city: text().notNull().default(""),
+  phone: text().notNull().default(""),
+  email: text().notNull().default(""),
+  notes: text().notNull().default(""),
+  /** Yeni hareketlerde önerilen para birimi; hesap başka para birimleriyle de çalışabilir. */
+  currencyCode: varchar({ length: 3 })
+    .notNull()
+    .default("TRY")
+    .references(() => currencies.code),
+  active: boolean().notNull().default(true),
+  /** Aramada kullanılan, küçük harfe ve Türkçe karaktersiz hale çevrilmiş metin. */
+  searchText: text().notNull().default(""),
+  createdAt: createdAt(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Cari hesap hareketleri. Bakiye saklanmaz, her zaman bu tablodan hesaplanır. */
+export const accountTransactions = pgTable(
+  "account_transactions",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    accountId: integer()
+      .notNull()
+      .references(() => accounts.id),
+    date: date({ mode: "string" }).notNull(),
+    /** ACILIS veya DEKONT; sonraki aşamalarda fatura, tahsilat vb. eklenecek. */
+    kind: varchar({ length: 20 }).notNull(),
+    /** B: borç (cari bize borçlanır), A: alacak (cari bizden alacaklanır) */
+    direction: varchar({ length: 1 }).notNull(),
+    amount: numeric({ precision: 19, scale: 2 }).notNull(),
+    currencyCode: varchar({ length: 3 })
+      .notNull()
+      .references(() => currencies.code),
+    exchangeRate: numeric({ precision: 19, scale: 6 }).notNull(),
+    /** İşlem tarihindeki kurla TL karşılığı */
+    baseAmount: numeric({ precision: 19, scale: 2 }).notNull(),
+    documentNo: text().notNull().default(""),
+    description: text().notNull().default(""),
+    createdBy: integer().references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index().on(t.accountId, t.currencyCode, t.date),
+    check("account_transactions_direction_check", sql`${t.direction} IN ('B', 'A')`),
+    check("account_transactions_amount_check", sql`${t.amount} > 0`),
+  ],
 );
 
 /** Kim, ne zaman, neyi değiştirdi. */

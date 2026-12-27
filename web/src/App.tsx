@@ -4,6 +4,8 @@ import { api } from "./api.ts";
 import { AuthProvider, useAuth, useMeQuery } from "./auth.tsx";
 import { Layout } from "./components/Layout.tsx";
 import { Alert, Spinner } from "./components/ui.tsx";
+import { AccountPage } from "./pages/AccountPage.tsx";
+import { AccountsPage } from "./pages/AccountsPage.tsx";
 import { AuditPage } from "./pages/AuditPage.tsx";
 import { CompanyPage } from "./pages/CompanyPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
@@ -48,6 +50,8 @@ export function App() {
       <Layout>
         <Routes>
           <Route path="/" element={<HomePage />} />
+          <Route path="/cariler" element={<Guard permission="cari.gor"><AccountsPage /></Guard>} />
+          <Route path="/cariler/:id" element={<Guard permission="cari.gor"><AccountPage /></Guard>} />
           <Route path="/kurlar" element={<Guard permission="kur.gor"><RatesPage /></Guard>} />
           <Route path="/ayarlar/firma" element={<CompanyPage />} />
           <Route path="/ayarlar/kullanicilar" element={<Guard permission="kullanici.yonet"><UsersPage /></Guard>} />

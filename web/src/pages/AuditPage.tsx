@@ -22,6 +22,8 @@ const ENTITIES: Record<string, string> = {
   rol: "Rol",
   doviz: "Döviz",
   kur: "Kur",
+  cari: "Cari hesap",
+  cari_hareket: "Cari hareket",
 };
 
 export function AuditPage() {

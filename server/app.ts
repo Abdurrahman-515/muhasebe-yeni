@@ -7,6 +7,7 @@ import { ROOT_DIR } from "./config.ts";
 import type { Db } from "./db/client.ts";
 import { registerAuth } from "./lib/auth.ts";
 import { registerErrorHandler } from "./lib/errors.ts";
+import { accountRoutes } from "./routes/accounts.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { rateRoutes } from "./routes/rates.ts";
@@ -29,6 +30,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean } = {}) {
   authRoutes(app, db);
   adminRoutes(app, db);
   rateRoutes(app, db);
+  accountRoutes(app, db);
 
   app.all("/api/*", async (_req, reply) => reply.status(404).send({ error: "Bulunamadı" }));
 

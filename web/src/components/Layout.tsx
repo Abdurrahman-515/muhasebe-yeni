@@ -36,12 +36,12 @@ interface NavItem {
 
 const MAIN: NavItem[] = [
   { to: "/", label: "Ana Sayfa", icon: House },
+  { to: "/cariler", label: "Cari Hesaplar", icon: UsersRound, permission: "cari.gor" },
   { to: "/kurlar", label: "Döviz Kurları", icon: TrendingUp, permission: "kur.gor" },
 ];
 
 /** Sonraki aşamalarda gelecek bölümler; menüde "yakında" olarak görünür. */
 const UPCOMING = [
-  { label: "Cari Hesaplar", icon: UsersRound },
   { label: "Stok ve Depo", icon: Package },
   { label: "Faturalar", icon: FileText },
   { label: "Kasa ve Banka", icon: Wallet },
@@ -202,8 +202,8 @@ export function Layout({ children }: { children: ReactNode }) {
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
+    <div className="flex h-full flex-col print:block print:h-auto">
+      <header className="flex print:hidden h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
         <button type="button" className="rounded p-1.5 hover:bg-slate-100 md:hidden" onClick={() => setMobileOpen((o) => !o)} aria-label="Menü">
           <Menu className="size-5" />
         </button>
@@ -217,11 +217,11 @@ export function Layout({ children }: { children: ReactNode }) {
           <UserMenu onChangePassword={() => setPwOpen(true)} />
         </div>
       </header>
-      <div className="flex min-h-0 flex-1">
-        <aside className={`${mobileOpen ? "fixed inset-y-14 left-0 z-20 w-60" : "hidden"} md:static md:block md:w-56 md:shrink-0`}>
+      <div className="flex min-h-0 flex-1 print:block">
+        <aside className={`${mobileOpen ? "fixed inset-y-14 left-0 z-20 w-60" : "hidden"} md:static md:block md:w-56 md:shrink-0 print:hidden`}>
           <Sidebar />
         </aside>
-        <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-6">{children}</main>
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-6 print:overflow-visible print:p-0">{children}</main>
       </div>
       <ChangePasswordDialog open={pwOpen} onClose={() => setPwOpen(false)} />
     </div>

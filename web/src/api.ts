@@ -1,3 +1,5 @@
+import type { AccountInput, AccountType, TransactionKind } from "../../shared/validation.ts";
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -132,4 +134,55 @@ export interface AuditRow {
   entityId: string | null;
   details: unknown;
   ip: string;
+}
+
+export interface Balance {
+  currencyCode: string;
+  /** Artı: cari bize borçlu, eksi: biz cariye borçluyuz */
+  balance: string;
+}
+
+export interface AccountRow {
+  id: number;
+  code: string;
+  name: string;
+  type: AccountType;
+  phone: string;
+  city: string;
+  active: boolean;
+  balances: Balance[];
+}
+
+export interface AccountsResponse {
+  total: number;
+  accounts: AccountRow[];
+  totals: { currencyCode: string; receivable: string; payable: string }[];
+}
+
+export interface Account extends AccountInput {
+  id: number;
+  balances: Balance[];
+}
+
+export interface StatementLine {
+  id: number;
+  date: string;
+  kind: TransactionKind;
+  direction: "B" | "A";
+  amount: string;
+  currencyCode: string;
+  exchangeRate: string;
+  baseAmount: string;
+  documentNo: string;
+  description: string;
+  createdByName: string | null;
+  balance: string;
+}
+
+export interface Statement {
+  opening: string;
+  debit: string;
+  credit: string;
+  closing: string;
+  lines: StatementLine[];
 }
