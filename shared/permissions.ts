@@ -37,6 +37,13 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    label: "Çek ve Senet",
+    permissions: [
+      { key: "cek.gor", label: "Çek ve senetleri görme" },
+      { key: "cek.duzenle", label: "Çek ve senet girme, tahsil etme, ödeme, ciro ve geri alma (kasa ve cariye işler)" },
+    ],
+  },
+  {
     label: "Ayarlar",
     permissions: [
       { key: "firma.duzenle", label: "Firma bilgilerini değiştirme" },

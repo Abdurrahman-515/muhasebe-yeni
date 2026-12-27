@@ -5,7 +5,7 @@ import { z } from "zod";
 import { foldText } from "../../shared/format.ts";
 import { accountSchema, accountTransactionSchema, isoDate, type AccountInput } from "../../shared/validation.ts";
 import type { Db } from "../db/client.ts";
-import { accounts, accountTransactions, currencies, users } from "../db/schema.ts";
+import { accounts, accountTransactions, chequeMovements, currencies, users } from "../db/schema.ts";
 import { audit } from "../lib/audit.ts";
 import { requirePermission } from "../lib/auth.ts";
 import { AppError, parse } from "../lib/errors.ts";
@@ -184,9 +184,11 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
         description: accountTransactions.description,
         invoiceId: accountTransactions.invoiceId,
         cashTransactionId: accountTransactions.cashTransactionId,
+        chequeId: chequeMovements.chequeId,
         createdByName: users.fullName,
       })
       .from(accountTransactions)
+      .leftJoin(chequeMovements, eq(chequeMovements.id, accountTransactions.chequeMovementId))
       .leftJoin(users, eq(users.id, accountTransactions.createdBy))
       .where(
         and(
@@ -256,6 +258,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
       if (!current) throw new AppError(404, "Hareket bulunamadı");
       if (current.invoiceId) throw new AppError(400, "Faturadan gelen hareket buradan değiştirilemez; faturayı düzenleyin");
       if (current.cashTransactionId) throw new AppError(400, "Tahsilat ve ödemeler Kasa ve Banka bölümünden silinip yeniden girilir");
+      if (current.chequeMovementId) throw new AppError(400, "Çek ve senet hareketleri Çek ve Senet bölümünden geri alınır");
       await tx
         .update(accountTransactions)
         .set({ ...values, updatedAt: new Date() })
@@ -280,6 +283,7 @@ export function accountRoutes(app: FastifyInstance, db: Db) {
       if (!row) throw new AppError(404, "Hareket bulunamadı");
       if (row.invoiceId) throw new AppError(400, "Faturadan gelen hareket buradan silinemez; faturayı iptal edin");
       if (row.cashTransactionId) throw new AppError(400, "Tahsilat ve ödemeler Kasa ve Banka bölümünden silinir");
+      if (row.chequeMovementId) throw new AppError(400, "Çek ve senet hareketleri Çek ve Senet bölümünden geri alınır");
       await audit(tx, { userId: me.id, action: "sil", entity: "cari_hareket", entityId: id, details: row, ip: req.ip });
     });
     return { ok: true };

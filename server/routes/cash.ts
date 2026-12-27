@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { Decimal } from "decimal.js";
-import { and, asc, count, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, lte, ne } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { formatAmount } from "../../shared/format.ts";
 import { cashAccountSchema, cashTransactionSchema, isoDate } from "../../shared/validation.ts";
 import type { Db } from "../db/client.ts";
-import { accounts, accountTransactions, cashAccounts, cashTransactions, users } from "../db/schema.ts";
+import { accounts, accountTransactions, cashAccounts, cashTransactions, chequeMovements, users } from "../db/schema.ts";
 import { audit } from "../lib/audit.ts";
 import { requireAnyPermission, requirePermission } from "../lib/auth.ts";
+import { cashBalance, cashSum, ensureNotNegative, ensureRemovable, lockCashAccounts } from "../lib/cash.ts";
 import { AppError, parse } from "../lib/errors.ts";
 import { ensureCurrency, rateOn, resolveRate } from "../lib/exchange.ts";
 import type { Tx } from "../lib/stock.ts";
@@ -16,12 +16,10 @@ import type { Tx } from "../lib/stock.ts";
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const LIST_LIMIT = 500;
 
-const signedSum = sql<string>`coalesce(sum(CASE WHEN ${cashTransactions.direction} = 'G' THEN ${cashTransactions.amount} ELSE -${cashTransactions.amount} END), 0)`;
-
 export function cashRoutes(app: FastifyInstance, db: Db) {
   // ---- Hesaplar ----
   app.get("/api/cash-accounts", async (req) => {
-    requireAnyPermission(req, ["kasa.gor", "kasa.hareket", "kasa.yonet"]);
+    requireAnyPermission(req, ["kasa.gor", "kasa.hareket", "kasa.yonet", "cek.duzenle"]);
     return db
       .select({
         id: cashAccounts.id,
@@ -31,7 +29,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
         bankName: cashAccounts.bankName,
         iban: cashAccounts.iban,
         active: cashAccounts.active,
-        balance: signedSum,
+        balance: cashSum,
       })
       .from(cashAccounts)
       .leftJoin(cashTransactions, eq(cashTransactions.cashAccountId, cashAccounts.id))
@@ -59,7 +57,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
       if (changed && (await transactionCount(tx, id)) > 0) {
         throw new AppError(400, "Hareketi olan hesabın türü ve para birimi değiştirilemez", { [changed]: "Değiştirilemez" });
       }
-      if (current.active && !input.active && !(await balanceOf(tx, id)).isZero()) {
+      if (current.active && !input.active && !(await cashBalance(tx, id)).isZero()) {
         throw new AppError(400, "Bakiyesi olan hesap pasif yapılamaz. Önce bakiyeyi başka hesaba aktarın.");
       }
       await tx.update(cashAccounts).set(input).where(eq(cashAccounts.id, id));
@@ -109,11 +107,13 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
         category: cashTransactions.category,
         documentNo: cashTransactions.documentNo,
         description: cashTransactions.description,
+        chequeId: chequeMovements.chequeId,
         createdByName: users.fullName,
       })
       .from(cashTransactions)
       .innerJoin(cashAccounts, eq(cashAccounts.id, cashTransactions.cashAccountId))
       .leftJoin(accounts, eq(accounts.id, cashTransactions.accountId))
+      .leftJoin(chequeMovements, eq(chequeMovements.id, cashTransactions.chequeMovementId))
       .leftJoin(users, eq(users.id, cashTransactions.createdBy));
     const until = q.to ? lte(cashTransactions.date, q.to) : undefined;
 
@@ -241,6 +241,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     await db.transaction(async (tx) => {
       const [found] = await tx.select().from(cashTransactions).where(eq(cashTransactions.id, id));
       if (!found) throw new AppError(404, "Hareket bulunamadı");
+      if (found.chequeMovementId) throw new AppError(400, "Çek ve senet hareketleri Çek ve Senet bölümünden geri alınır");
       // Transferin iki satırı birlikte silinir.
       const same = found.transferId ? eq(cashTransactions.transferId, found.transferId) : eq(cashTransactions.id, id);
       const affected = await tx.select({ id: cashTransactions.cashAccountId }).from(cashTransactions).where(same);
@@ -249,10 +250,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
       const removed = await tx.delete(cashTransactions).where(same).returning();
       if (removed.length === 0) throw new AppError(404, "Hareket bulunamadı");
       for (const r of removed.filter((r) => r.direction === "G")) {
-        const account = locked.find((a) => a.id === r.cashAccountId)!;
-        if (account.type === "KASA" && (await balanceOf(tx, account.id)).isNegative()) {
-          throw new AppError(400, `Bu giriş silinirse "${account.name}" eksiye düşer. Önce sonraki çıkışları silin.`);
-        }
+        await ensureRemovable(tx, locked.find((a) => a.id === r.cashAccountId)!);
       }
       await audit(tx, { userId: me.id, action: "sil", entity: "kasa_hareket", entityId: id, details: removed, ip: req.ip });
     });
@@ -260,31 +258,9 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
   });
 }
 
-/** Hesapları hep aynı sırayla kilitler; bakiye denetimi sırasında başka hareket giremez. */
-async function lockCashAccounts(tx: Tx, ids: number[]) {
-  const unique = [...new Set(ids)];
-  const rows = await tx.select().from(cashAccounts).where(inArray(cashAccounts.id, unique)).orderBy(asc(cashAccounts.id)).for("update");
-  if (rows.length !== unique.length) throw new AppError(404, "Kasa ya da banka hesabı bulunamadı");
-  return rows;
-}
-
 async function transactionCount(tx: Tx, id: number) {
   const [row] = await tx.select({ n: count() }).from(cashTransactions).where(eq(cashTransactions.cashAccountId, id));
   return row?.n ?? 0;
-}
-
-async function balanceOf(tx: Tx, id: number) {
-  const [row] = await tx.select({ balance: signedSum }).from(cashTransactions).where(eq(cashTransactions.cashAccountId, id));
-  return new Decimal(row?.balance ?? 0);
-}
-
-/** Kasada olmayan para çıkamaz. Banka hesabı (kredili mevduat vb. nedeniyle) eksiye düşebilir. */
-async function ensureNotNegative(tx: Tx, account: typeof cashAccounts.$inferSelect, taken: string) {
-  if (account.type !== "KASA") return;
-  const left = await balanceOf(tx, account.id);
-  if (left.isNegative()) {
-    throw new AppError(400, "Kasada yeterli para yok", { amount: `Kasada ${formatAmount(left.plus(taken).toFixed(2))} var` });
-  }
 }
 
 /**

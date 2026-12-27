@@ -30,6 +30,7 @@ const ENTITIES: Record<string, string> = {
   fatura: "Fatura",
   kasa: "Kasa / banka hesabı",
   kasa_hareket: "Kasa / banka hareketi",
+  cek: "Çek / senet",
   cari_hareket: "Cari hareket",
 };
 

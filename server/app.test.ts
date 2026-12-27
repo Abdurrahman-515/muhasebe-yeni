@@ -648,6 +648,136 @@ describe("kurulum, giriş ve yetkiler", () => {
     });
   });
 
+  describe("çek ve senet", () => {
+    const call = (method: "GET" | "POST" | "DELETE", url: string, payload?: object, cookie = admin) =>
+      app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+    let customer = 0;
+    let supplier = 0;
+    let kasa = 0;
+    let bank = 0;
+    const add = (x: object = {}) =>
+      call("POST", "/api/cheques", {
+        type: "CEK", direction: "A", number: "123", accountId: customer, bankName: "Deneme Bank", drawer: "", date: "2026-12-01",
+        dueDate: "2027-01-15", amount: "1.000", currencyCode: "TRY", exchangeRate: "", notes: "", ...x,
+      });
+    const act = (id: number, action: string, x: object = {}) =>
+      call("POST", `/api/cheques/${id}/actions`, { action, date: "2026-12-10", cashAccountId: null, accountId: null, description: "", ...x });
+    const get = async (id: number) => (await call("GET", `/api/cheques/${id}`)).json();
+    const undo = async (id: number) => call("DELETE", `/api/cheques/${id}/actions/${(await get(id)).movements[0].id}`);
+    const owed = async (id: number, currency = "TRY") =>
+      Number((await call("GET", `/api/accounts/${id}`)).json().balances.find((b: { currencyCode: string }) => b.currencyCode === currency)?.balance ?? 0);
+    const cash = async (id: number) =>
+      Number((await call("GET", "/api/cash-accounts")).json().find((a: { id: number }) => a.id === id).balance);
+
+    it("hazırlık", async () => {
+      const account = async (name: string) =>
+        (
+          await call("POST", "/api/accounts", {
+            code: "", name, type: "HER_IKISI", contactName: "", taxOffice: "", taxNumber: "", address: "", district: "",
+            city: "", phone: "", email: "", notes: "", currencyCode: "TRY", active: true,
+          })
+        ).json().id;
+      customer = await account("Çek Müşterisi");
+      supplier = await account("Çek Satıcısı");
+      const cashAccount = async (name: string, type: string) =>
+        (await call("POST", "/api/cash-accounts", { name, type, currencyCode: "TRY", bankName: "", iban: "", active: true })).json().id;
+      kasa = await cashAccount("Çek Kasası", "KASA");
+      bank = await cashAccount("Çek Bankası", "BANKA");
+    });
+
+    it("alınan çek cariden düşer; bankaya verilip tahsil edilir", async () => {
+      const id = (await add()).json().id;
+      expect(await owed(customer)).toBe(-1000);
+      expect((await act(id, "BANKAYA_VER", { cashAccountId: kasa })).statusCode).toBe(400);
+      expect((await act(id, "BANKAYA_VER", { cashAccountId: bank })).statusCode).toBe(200);
+      expect(await cash(bank)).toBe(0);
+      expect((await act(id, "CIRO_ET", { accountId: supplier })).statusCode).toBe(400);
+      expect((await act(id, "TAHSIL_ET", { cashAccountId: bank, date: "2026-12-09" })).json().fields.date).toContain("10.12.2026");
+      expect((await act(id, "TAHSIL_ET", { cashAccountId: bank })).statusCode).toBe(200);
+      expect(await cash(bank)).toBe(1000);
+      expect(await owed(customer)).toBe(-1000);
+      expect(await get(id)).toMatchObject({ status: "TAHSIL", movements: [{ action: "TAHSIL_ET" }, { action: "BANKAYA_VER" }, { action: "GIRIS" }] });
+
+      // Kasa ve cari ekranından silinemez
+      const line = (await call("GET", `/api/cash-transactions?cashAccount=${bank}`)).json().lines[0];
+      expect(line).toMatchObject({ kind: "CEK_TAHSIL", chequeId: id });
+      expect((await call("DELETE", `/api/cash-transactions/${line.id}`)).statusCode).toBe(400);
+      const entry = (await call("GET", `/api/accounts/${customer}/statement?currency=TRY`)).json().lines[0];
+      expect(entry).toMatchObject({ kind: "CEK_ALINDI", chequeId: id });
+      expect((await call("DELETE", `/api/account-transactions/${entry.id}`)).statusCode).toBe(400);
+
+      // Geri alınca önceki duruma döner; işlem görmüş evrak silinemez
+      expect((await undo(id)).statusCode).toBe(200);
+      expect((await get(id)).status).toBe("BANKADA");
+      expect(await cash(bank)).toBe(0);
+      expect((await call("DELETE", `/api/cheques/${id}`)).statusCode).toBe(400);
+      expect((await undo(id)).statusCode).toBe(200);
+      expect((await undo(id)).statusCode).toBe(400);
+      expect((await call("DELETE", `/api/cheques/${id}`)).statusCode).toBe(200);
+      expect(await owed(customer)).toBe(0);
+    });
+
+    it("ciro edilen çek karşılıksız çıkınca iki cari de eski haline döner", async () => {
+      const id = (await add()).json().id;
+      expect((await act(id, "CIRO_ET", { accountId: customer })).statusCode).toBe(400);
+      expect((await act(id, "CIRO_ET", { accountId: supplier })).statusCode).toBe(200);
+      expect([await owed(customer), await owed(supplier)]).toEqual([-1000, 1000]);
+      expect((await act(id, "KARSILIKSIZ")).statusCode).toBe(200);
+      expect([await owed(customer), await owed(supplier)]).toEqual([0, 0]);
+      await undo(id);
+      expect([await owed(customer), await owed(supplier)]).toEqual([-1000, 1000]);
+      await undo(id);
+      expect((await act(id, "IADE_ET")).statusCode).toBe(200);
+      expect(await owed(customer)).toBe(0);
+    });
+
+    it("verilen senet ödenir; kasada para yoksa ödenmez", async () => {
+      const id = (await add({ direction: "V", type: "SENET", accountId: supplier, amount: "300" })).json().id;
+      expect(await owed(supplier)).toBe(300);
+      expect((await act(id, "TAHSIL_ET", { cashAccountId: bank })).statusCode).toBe(400);
+      expect((await act(id, "ODE", { cashAccountId: kasa })).json().fields.cashAccountId).toBe("Kasada 0,00 var");
+      expect((await get(id)).status).toBe("ODENECEK");
+      expect((await act(id, "GERI_AL")).statusCode).toBe(200);
+      expect(await owed(supplier)).toBe(0);
+      await undo(id);
+      const results = await Promise.all([1, 2, 3].map(() => act(id, "ODE", { cashAccountId: bank })));
+      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 400, 400]);
+      expect(await cash(bank)).toBe(-300);
+    });
+
+    it("kasaya giren para harcandıysa tahsilat geri alınamaz", async () => {
+      const id = (await add({ amount: "50" })).json().id;
+      await act(id, "TAHSIL_ET", { cashAccountId: kasa });
+      const other = (await add({ direction: "V", accountId: supplier, amount: "40" })).json().id;
+      await act(other, "ODE", { cashAccountId: kasa });
+      expect((await undo(id)).statusCode).toBe(400);
+      expect(await cash(kasa)).toBe(10);
+      expect((await get(id)).status).toBe("TAHSIL");
+    });
+
+    it("dövizli çek kendi para biriminde işler", async () => {
+      const id = (await add({ currencyCode: "USD", amount: "10", exchangeRate: "40" })).json().id;
+      expect(await owed(customer, "USD")).toBe(-10);
+      expect((await act(id, "TAHSIL_ET", { cashAccountId: bank })).json().fields.cashAccountId).toContain("USD");
+    });
+
+    it("liste, toplamlar ve yetkiler", async () => {
+      await add({ number: "GEC-1", dueDate: "2020-01-01", amount: "5" });
+      const list = (await call("GET", "/api/cheques?direction=A&status=acik")).json();
+      expect(list.cheques[0].number).toBe("GEC-1");
+      expect(list.totals).toMatchObject([
+        { currencyCode: "TRY", count: 1, open: "5.00", overdue: "5.00", week: "0" },
+        { currencyCode: "USD", count: 1, open: "10.00" },
+      ]);
+      expect((await call("GET", "/api/cheques?direction=A&sort=vade&search=" + encodeURIComponent("ÇEK müşteri"))).json().cheques[0].number).toBe("GEC-1");
+      expect((await call("GET", "/api/cheques?direction=V&search=yok")).json().total).toBe(0);
+      expect((await add({ amount: "0" })).statusCode).toBe(400);
+      const can = cookieOf(await call("POST", "/api/auth/login", { username: "can", password: "can1234" }));
+      expect((await call("GET", "/api/cheques?direction=A", undefined, can)).statusCode).toBe(403);
+      expect((await call("POST", "/api/cheques", {}, can)).statusCode).toBe(403);
+    });
+  });
+
   it("form ile gönderilen (JSON olmayan) istekleri reddeder", async () => {
     const res = await app.inject({
       method: "POST",

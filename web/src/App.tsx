@@ -9,6 +9,8 @@ import { AccountsPage } from "./pages/AccountsPage.tsx";
 import { AuditPage } from "./pages/AuditPage.tsx";
 import { CashAccountsPage } from "./pages/CashAccountsPage.tsx";
 import { CashPage } from "./pages/CashPage.tsx";
+import { ChequePage } from "./pages/ChequePage.tsx";
+import { ChequesPage } from "./pages/ChequesPage.tsx";
 import { CompanyPage } from "./pages/CompanyPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { InvoiceFormPage } from "./pages/InvoiceFormPage.tsx";
@@ -67,6 +69,8 @@ export function App() {
           <Route path="/faturalar/:id" element={<Guard permission="fatura.gor"><InvoicePage /></Guard>} />
           <Route path="/faturalar/:id/duzenle" element={<Guard permission="fatura.duzenle"><InvoiceFormPage /></Guard>} />
           <Route path="/kasa" element={<Guard permission="kasa.gor"><CashPage /></Guard>} />
+          <Route path="/cekler" element={<Guard permission="cek.gor"><ChequesPage /></Guard>} />
+          <Route path="/cekler/:id" element={<Guard permission="cek.gor"><ChequePage /></Guard>} />
           <Route path="/kurlar" element={<Guard permission="kur.gor"><RatesPage /></Guard>} />
           <Route path="/ayarlar/firma" element={<CompanyPage />} />
           <Route path="/ayarlar/depolar" element={<Guard permission="depo.yonet"><WarehousesPage /></Guard>} />

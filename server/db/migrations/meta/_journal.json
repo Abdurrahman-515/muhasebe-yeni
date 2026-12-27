@@ -36,6 +36,13 @@
       "when": 1798400876647,
       "tag": "0004_kasa_banka",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798402247737,
+      "tag": "0005_cek_senet",
+      "breakpoints": true
     }
   ]
 }

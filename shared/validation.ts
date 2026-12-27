@@ -1,3 +1,4 @@
+import { chequeAction, CHEQUE_ACTIONS, type ChequeAction } from "./cheque.ts";
 import { z } from "zod";
 import { parseAmount, parseDecimal } from "./format.ts";
 import { INVOICE_TYPES, type InvoiceType } from "./invoice.ts";
@@ -272,7 +273,10 @@ const invoiceLabels = Object.fromEntries(Object.entries(INVOICE_TYPES).map(([k, 
   string
 >;
 /** Ekstrelerde görünen tüm hareket adları: elle girilenler ve faturadan gelenler. */
-export const TRANSACTION_LABELS = { ...TRANSACTION_KINDS, ...invoiceLabels, TAHSILAT: "Tahsilat", ODEME: "Ödeme" };
+export const TRANSACTION_LABELS = { ...TRANSACTION_KINDS, ...invoiceLabels, TAHSILAT: "Tahsilat", ODEME: "Ödeme",
+  CEK_ALINDI: "Çek/senet alındı", CEK_VERILDI: "Çek/senet verildi", CEK_CIRO: "Çek/senet cirosu",
+  CEK_IADE: "Çek/senet iadesi", CEK_KARSILIKSIZ: "Karşılıksız çek/senet",
+};
 export const STOCK_LABELS = { ...STOCK_KINDS, ...invoiceLabels };
 
 export const invoiceLineSchema = z.object({
@@ -339,8 +343,9 @@ export const CASH_KINDS = {
 } as const;
 export type CashKind = keyof typeof CASH_KINDS;
 /** Listelerde görünen kısa adlar */
-export const CASH_LABELS: Record<CashKind, string> = {
+export const CASH_LABELS: Record<CashKind | "CEK_TAHSIL" | "CEK_ODEME", string> = {
   TAHSILAT: "Tahsilat", ODEME: "Ödeme", GIDER: "Gider", GELIR: "Gelir", TRANSFER: "Transfer", ACILIS: "Açılış (devir)",
+  CEK_TAHSIL: "Çek/senet tahsili", CEK_ODEME: "Çek/senet ödemesi",
 };
 
 const optionalAmount = optionalNumber(2, "Tutar geçersiz, örn: 1.250,50");
@@ -371,5 +376,38 @@ export const cashTransactionSchema = z
     if ((v.kind === "GELIR" || v.kind === "GIDER") && !v.category) need("category", "Kategori yazın");
     if (v.kind === "TRANSFER" && (!v.toCashAccountId || v.toCashAccountId === v.cashAccountId)) {
       need("toCashAccountId", "Farklı bir hesap seçin");
+    }
+  });
+
+export const chequeSchema = z.object({
+  type: z.enum(["CEK", "SENET"], "Çek ya da senet seçin"),
+  direction: z.enum(["A", "V"], "Alınan ya da verilen seçin"),
+  number: trimmed(50),
+  accountId: z.number("Cari seçin").int().positive("Cari seçin"),
+  bankName: trimmed(100),
+  drawer: trimmed(150),
+  date: isoDate,
+  dueDate: isoDate,
+  amount: amountValue,
+  currencyCode: z.string().regex(/^[A-Z]{3}$/, "Para birimi seçin"),
+  /** Boşsa günün kuru */
+  exchangeRate: z.union([z.string().trim().length(0), rateValue], "Kur 0'dan büyük bir sayı olmalı (en fazla 6 ondalık)"),
+  notes: trimmed(500),
+});
+export type ChequeInput = z.infer<typeof chequeSchema>;
+
+export const chequeActionSchema = z
+  .object({
+    action: z.enum(Object.keys(CHEQUE_ACTIONS) as [ChequeAction, ...ChequeAction[]], "İşlem seçin"),
+    date: isoDate,
+    cashAccountId: z.number().int().positive().nullable(),
+    accountId: z.number().int().positive().nullable(),
+    description: trimmed(300),
+  })
+  .superRefine((v, ctx) => {
+    const { needs } = chequeAction(v.action);
+    if (needs === "account" && !v.accountId) ctx.addIssue({ code: "custom", path: ["accountId"], message: "Cari seçin" });
+    if ((needs === "cash" || needs === "bank") && !v.cashAccountId) {
+      ctx.addIssue({ code: "custom", path: ["cashAccountId"], message: "Hesap seçin" });
     }
   });
