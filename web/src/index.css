@@ -29,6 +29,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@media print {
+  html,
+  body,
+  #root {
+    height: auto;
+  }
+  body {
+    @apply bg-white;
+  }
+}
+
 dialog::backdrop {
   background: rgb(8 19 39 / 0.45);
 }

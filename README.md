@@ -24,6 +24,14 @@ Toptan, perakende ve hizmet işleri için ön muhasebe programı.
 | `npm run typecheck` | Tür kontrolü |
 | `npm run db:generate` | `server/db/schema.ts` değişince yeni veritabanı göçü üretir |
 
+## Bölümler
+
+- **Cari Hesaplar**: müşteri/tedarikçi kartları, borç/alacak ve açılış kayıtları, para birimine göre ekstre
+- **Döviz Kurları**: TCMB kurları ve elle kur girişi
+- **Ayarlar**: firma bilgileri, kullanıcılar, roller, işlem geçmişi
+
+Sırada: stok ve depo, faturalar, kasa ve banka, çek ve senet, hızlı satış, raporlar.
+
 ## Klasörler
 
 - `server/`: Fastify sunucusu, veritabanı şeması (Drizzle), uç noktalar

@@ -28,9 +28,14 @@ export function registerErrorHandler(app: FastifyInstance) {
     if (err instanceof AppError) {
       return reply.status(err.statusCode).send({ error: err.message, fields: err.fields });
     }
-    const pgCode = (err as { code?: string }).code;
+    // Drizzle, veritabanı hatasını sarmalar; asıl hata kodu "cause" içindedir.
+    const pgCode =
+      (err as { cause?: { code?: string } }).cause?.code ?? (err as { code?: string }).code;
     if (pgCode === "23505") {
       return reply.status(409).send({ error: "Bu kayıt zaten var (aynı ad/kod kullanılmış)" });
+    }
+    if (pgCode === "23503") {
+      return reply.status(409).send({ error: "Bu kayıt başka kayıtlarda kullanılıyor ya da bağlı olduğu kayıt silinmiş" });
     }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status < 500) {

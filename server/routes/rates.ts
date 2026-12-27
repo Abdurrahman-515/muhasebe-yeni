@@ -5,7 +5,7 @@ import { isoDate, manualRateSchema } from "../../shared/validation.ts";
 import type { Db } from "../db/client.ts";
 import { currencies, exchangeRates, settings } from "../db/schema.ts";
 import { audit } from "../lib/audit.ts";
-import { requirePermission } from "../lib/auth.ts";
+import { requirePermission, requireUser } from "../lib/auth.ts";
 import { todayInTurkey } from "../lib/dates.ts";
 import { AppError, parse } from "../lib/errors.ts";
 import { fetchTcmbBulletin, type TcmbBulletin } from "../lib/tcmb.ts";
@@ -64,8 +64,9 @@ async function recordFetch(db: Db, value: Record<string, unknown>) {
 }
 
 export function rateRoutes(app: FastifyInstance, db: Db) {
+  // Para birimi listesi tüm işlem ekranlarında gerekir; kur görme yetkisi aranmaz.
   app.get("/api/currencies", async (req) => {
-    requirePermission(req, "kur.gor");
+    requireUser(req);
     return db.select().from(currencies).orderBy(asc(currencies.sortOrder));
   });
 

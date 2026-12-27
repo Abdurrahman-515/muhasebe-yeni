@@ -4,6 +4,14 @@
  */
 export const PERMISSION_GROUPS = [
   {
+    label: "Cari Hesaplar",
+    permissions: [
+      { key: "cari.gor", label: "Cari hesapları, bakiyeleri ve ekstreleri görme" },
+      { key: "cari.duzenle", label: "Cari kart ekleme, değiştirme ve silme" },
+      { key: "cari.hareket", label: "Cari hareket girme, değiştirme ve silme" },
+    ],
+  },
+  {
     label: "Ayarlar",
     permissions: [
       { key: "firma.duzenle", label: "Firma bilgilerini değiştirme" },

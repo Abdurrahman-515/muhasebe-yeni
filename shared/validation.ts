@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseAmount } from "./format.ts";
 import { ALL_PERMISSIONS } from "./permissions.ts";
 
 /** 10 haneli vergi kimlik numarası kontrol hanesi doğrulaması. */
@@ -115,11 +116,66 @@ const rateValue = z
     message: "Kur 0'dan büyük bir sayı olmalı (en fazla 6 ondalık)",
   });
 
-export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-AA-GG biçiminde olmalı");
+export const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih YYYY-AA-GG biçiminde olmalı")
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v) && v >= "1900";
+  }, "Geçersiz tarih");
 
 export const manualRateSchema = z.object({
   currencyCode: z.string().regex(/^[A-Z]{3}$/),
   date: isoDate,
   forexBuying: rateValue,
   forexSelling: rateValue,
+});
+
+export const ACCOUNT_TYPES = { MUSTERI: "Müşteri", TEDARIKCI: "Tedarikçi", HER_IKISI: "Müşteri ve Tedarikçi" } as const;
+export type AccountType = keyof typeof ACCOUNT_TYPES;
+
+const optionalEmail = companySchema.shape.email;
+
+export const accountSchema = z.object({
+  /** Boş bırakılırsa sunucu sıradaki kodu verir. */
+  code: trimmed(30),
+  name: trimmed(250).min(1, "Cari adı / unvanı zorunlu"),
+  type: z.enum(["MUSTERI", "TEDARIKCI", "HER_IKISI"], "Cari türünü seçin"),
+  contactName: trimmed(100),
+  taxOffice: trimmed(100),
+  taxNumber,
+  address: trimmed(500),
+  district: trimmed(100),
+  city: trimmed(100),
+  phone: trimmed(50),
+  email: optionalEmail,
+  notes: trimmed(1000),
+  currencyCode: z.string().regex(/^[A-Z]{3}$/, "Para birimi seçin"),
+  active: z.boolean(),
+});
+export type AccountInput = z.infer<typeof accountSchema>;
+
+export const TRANSACTION_KINDS = { DEKONT: "Dekont", ACILIS: "Açılış (devir)" } as const;
+export type TransactionKind = keyof typeof TRANSACTION_KINDS;
+
+/** Türkçe yazılmış tutarı ("1.234,56") "1234.56" biçimine çevirir. */
+const amountValue = z.string().transform((v, ctx) => {
+  const parsed = parseAmount(v);
+  if (parsed === null || Number(parsed) <= 0) {
+    ctx.addIssue({ code: "custom", message: "Tutar 0'dan büyük olmalı, örn: 1.250,50" });
+    return z.NEVER;
+  }
+  return parsed;
+});
+
+export const accountTransactionSchema = z.object({
+  date: isoDate,
+  kind: z.enum(["DEKONT", "ACILIS"], "İşlem türünü seçin"),
+  direction: z.enum(["B", "A"], "Borç ya da alacak seçin"),
+  amount: amountValue,
+  currencyCode: z.string().regex(/^[A-Z]{3}$/, "Para birimi seçin"),
+  /** Boş bırakılırsa işlem tarihindeki döviz alış kuru kullanılır. */
+  exchangeRate: z.union([z.string().trim().length(0), rateValue], "Kur 0'dan büyük bir sayı olmalı (en fazla 6 ondalık)"),
+  documentNo: trimmed(50),
+  description: trimmed(300),
 });

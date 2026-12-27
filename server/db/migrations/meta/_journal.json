@@ -8,6 +8,13 @@
       "when": 1797865137787,
       "tag": "0000_baslangic",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798395616079,
+      "tag": "0001_cari_hesaplar",
+      "breakpoints": true
     }
   ]
 }
