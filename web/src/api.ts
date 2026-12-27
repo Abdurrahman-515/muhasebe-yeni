@@ -305,6 +305,9 @@ export interface Invoice extends Omit<InvoiceRow, "accountId" | "accountName"> {
   baseTotal: string;
   notes: string;
   createdByName: string | null;
+  /** Hızlı satışta birlikte alınan ödemeler */
+  quickSale: boolean;
+  payments: { name: string; amount: string }[];
   lines: InvoiceLine[];
 }
 
@@ -313,6 +316,8 @@ export interface PickAccount {
   code: string;
   name: string;
   currencyCode: string;
+  /** Cari hesapları görme yetkisi yoksa boş (null) */
+  balances: { currencyCode: string; balance: string }[] | null;
 }
 
 export interface PickProduct {
@@ -338,6 +343,8 @@ export interface CashLine {
   date: string;
   kind: CashKind | "CEK_TAHSIL" | "CEK_ODEME";
   chequeId: number | null;
+  /** Hızlı satışın tahsilatıysa faturası */
+  invoiceId: number | null;
   direction: "G" | "C";
   amount: string;
   currencyCode: string;
@@ -395,4 +402,26 @@ export interface ChequeDetail extends ChequeRow {
     description: string;
     createdByName: string | null;
   }[];
+}
+
+export interface QuickSaleReceipt {
+  id: number;
+  number: string;
+  createdAt: string;
+  company: { name: string; phone: string } | null;
+  accountName: string | null;
+  lines: { description: string; quantity: string; unit: Unit; totalAmount: string }[];
+  discountTotal: string;
+  vatTotal: string;
+  grandTotal: string;
+  payments: { name: string; amount: string }[];
+  credit: string;
+}
+
+export interface QuickSalesToday {
+  count: number;
+  total: string;
+  payments: { name: string; total: string }[];
+  credit: string;
+  sales: { id: number; number: string; createdAt: string; accountName: string; grandTotal: string; cancelled: boolean }[];
 }

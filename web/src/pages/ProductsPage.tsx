@@ -72,6 +72,7 @@ export function ProductsPage() {
             <option value="kritik">Azalanlar</option>
             <option value="var">Stokta olanlar</option>
             <option value="yok">Stokta olmayanlar</option>
+            <option value="eksi">Eksiye düşenler</option>
           </Select>
         </div>
         <div className="w-28">
@@ -129,8 +130,8 @@ export function ProductsPage() {
                           <span className="text-slate-500">Hizmet</span>
                         ) : (
                           <>
-                            {p.low && <Badge tone="amber">Azaldı</Badge>}{" "}
-                            <span className="font-medium">{formatQuantity(p.quantity)}</span> {UNITS[p.unit]}
+                            {p.quantity.startsWith("-") ? <Badge tone="red">Eksi</Badge> : p.low && <Badge tone="amber">Azaldı</Badge>}{" "}
+                            <span className={`font-medium ${p.quantity.startsWith("-") ? "text-red-700" : ""}`}>{formatQuantity(p.quantity)}</span> {UNITS[p.unit]}
                           </>
                         )}
                       </td>

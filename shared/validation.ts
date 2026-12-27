@@ -411,3 +411,13 @@ export const chequeActionSchema = z
       ctx.addIssue({ code: "custom", path: ["cashAccountId"], message: "Hesap seçin" });
     }
   });
+
+/** Hızlı satış: fiyatlar TL ve KDV dahil, tarih bugün. Ödenmeyen kısım seçilen cariye veresiye yazılır. */
+export const quickSaleSchema = z.object({
+  warehouseId: z.number("Depo seçin").int().positive("Depo seçin"),
+  /** Boşsa satış "Perakende Müşteri" kartına işlenir. */
+  accountId: z.number().int().positive().nullable(),
+  payments: z.array(z.object({ cashAccountId: z.number("Hesap seçin").int().positive("Hesap seçin"), amount: amountValue })).max(5),
+  notes: trimmed(1000),
+  lines: z.array(invoiceLineSchema).min(1, "En az bir ürün ekleyin").max(500, "En çok 500 satır girilebilir"),
+});

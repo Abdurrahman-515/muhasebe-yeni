@@ -26,7 +26,7 @@ export function productRoutes(app: FastifyInstance, db: Db) {
         search: z.string().max(200).default(""),
         category: z.string().max(100).default(""),
         status: z.enum(["aktif", "pasif", "hepsi"]).default("aktif"),
-        stock: z.enum(["", "kritik", "var", "yok"]).default(""),
+        stock: z.enum(["", "kritik", "var", "yok", "eksi"]).default(""),
         warehouse: z.union([z.literal(""), z.coerce.number().int().positive()]).default(""),
       }),
       req.query,
@@ -79,6 +79,7 @@ export function productRoutes(app: FastifyInstance, db: Db) {
       .filter((r) => {
         if (q.stock === "") return true;
         if (r.type !== "URUN") return false;
+        if (q.stock === "eksi") return r.quantity.startsWith("-");
         return q.stock === "kritik" ? r.low : Number(r.quantity) > 0 === (q.stock === "var");
       })
       .sort((a, b) => a.name.localeCompare(b.name, "tr") || a.id - b.id);
@@ -236,7 +237,7 @@ export function productRoutes(app: FastifyInstance, db: Db) {
     const { id } = parse(idParam, req.params);
     const { toWarehouseId, ...input } = parse(stockMovementSchema, req.body);
     return db.transaction(async (tx) => {
-      // Ürün satırı kilitlenir; aynı ürünün hareketleri sırayla işlenir ve stok eksiye düşemez.
+      // Ürün satırı kilitlenir; aynı ürünün hareketleri sırayla işlenir. Stok eksiye düşebilir.
       const product = await lockProduct(tx, id);
       if (product.type !== "URUN") throw new AppError(400, "Hizmet kartına stok hareketi girilemez");
       if (!product.active) throw new AppError(400, "Pasif ürüne hareket girilemez");
@@ -260,7 +261,6 @@ export function productRoutes(app: FastifyInstance, db: Db) {
         rows = [{ ...base, direction: input.kind === "CIKIS" || input.kind === "FIRE" ? "C" : "G" }];
       }
       const inserted = await tx.insert(stockMovements).values(rows).returning({ id: stockMovements.id });
-      if (rows[0]!.direction === "C") await ensureNotNegative(tx, id, input.warehouseId, rows[0]!.quantity);
       await audit(tx, {
         userId: me.id,
         action: "ekle",
@@ -287,11 +287,6 @@ export function productRoutes(app: FastifyInstance, db: Db) {
         .where(found.transferId ? eq(stockMovements.transferId, found.transferId) : eq(stockMovements.id, id))
         .returning();
       if (removed.length === 0) throw new AppError(404, "Hareket bulunamadı");
-      for (const r of removed) {
-        if (r.direction === "G" && (await quantityIn(tx, r.productId, r.warehouseId)).isNegative()) {
-          throw new AppError(400, "Bu giriş silinirse depodaki stok eksiye düşer. Önce sonraki çıkışları silin.");
-        }
-      }
       await audit(tx, { userId: me.id, action: "sil", entity: "stok_hareket", entityId: id, details: removed, ip: req.ip });
     });
     return { ok: true };
@@ -369,15 +364,6 @@ async function ensureOtherActiveWarehouse(tx: Tx, id: number) {
 async function movementCount(tx: Tx, productId: number) {
   const [row] = await tx.select({ n: count() }).from(stockMovements).where(eq(stockMovements.productId, productId));
   return row?.n ?? 0;
-}
-
-/** Çıkış yazıldıktan sonra çağrılır; stok yetmiyorsa işlem geri alınır. */
-async function ensureNotNegative(tx: Tx, productId: number, warehouseId: number, taken: string) {
-  const left = await quantityIn(tx, productId, warehouseId);
-  if (left.isNegative()) {
-    const available = formatQuantity(left.plus(taken).toFixed(3));
-    throw new AppError(400, "Depoda yeterli stok yok", { quantity: `Depoda ${available} var` });
-  }
 }
 
 /** Otomatik kod: S0001, S0002, ... */

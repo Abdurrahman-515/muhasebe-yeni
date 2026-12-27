@@ -20,6 +20,7 @@ import { LoginPage } from "./pages/LoginPage.tsx";
 import { ProductPage } from "./pages/ProductPage.tsx";
 import { ProductsPage } from "./pages/ProductsPage.tsx";
 import { RatesPage } from "./pages/RatesPage.tsx";
+import { QuickSalePage } from "./pages/QuickSalePage.tsx";
 import { RolesPage } from "./pages/RolesPage.tsx";
 import { SetupPage } from "./pages/SetupPage.tsx";
 import { UsersPage } from "./pages/UsersPage.tsx";
@@ -68,6 +69,7 @@ export function App() {
           <Route path="/faturalar/yeni/:type" element={<Guard permission="fatura.duzenle"><InvoiceFormPage /></Guard>} />
           <Route path="/faturalar/:id" element={<Guard permission="fatura.gor"><InvoicePage /></Guard>} />
           <Route path="/faturalar/:id/duzenle" element={<Guard permission="fatura.duzenle"><InvoiceFormPage /></Guard>} />
+          <Route path="/hizli-satis" element={<Guard permission="satis.hizli"><QuickSalePage /></Guard>} />
           <Route path="/kasa" element={<Guard permission="kasa.gor"><CashPage /></Guard>} />
           <Route path="/cekler" element={<Guard permission="cek.gor"><ChequesPage /></Guard>} />
           <Route path="/cekler/:id" element={<Guard permission="cek.gor"><ChequePage /></Guard>} />

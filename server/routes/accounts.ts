@@ -19,7 +19,9 @@ const LIST_LIMIT = 500;
 /** Borç artı, alacak eksi: artı bakiye carinin bize borçlu olduğunu gösterir. */
 const signed = (direction: string, amount: string) => (direction === "B" ? new Decimal(amount) : new Decimal(amount).neg());
 
-const searchTextOf = (a: AccountInput) =>
+export const searchTextOf = (
+  a: Pick<AccountInput, "code" | "name" | "contactName" | "taxNumber" | "phone" | "city">,
+) =>
   foldText([a.code, a.name, a.contactName, a.taxNumber, a.phone, a.phone.replace(/\D/g, ""), a.city].join(" "));
 
 export function accountRoutes(app: FastifyInstance, db: Db) {
@@ -297,7 +299,7 @@ async function currencyOrder(db: Db) {
 }
 
 /** Her cari için sıfırdan farklı bakiyeler, para birimine göre ayrı ayrı. */
-async function balancesByAccount(db: Db, accountId?: number) {
+export async function balancesByAccount(db: Db, accountId?: number) {
   const balance = sql<string>`sum(CASE WHEN ${accountTransactions.direction} = 'B' THEN ${accountTransactions.amount} ELSE -${accountTransactions.amount} END)`;
   const rows = await db
     .select({ accountId: accountTransactions.accountId, currencyCode: accountTransactions.currencyCode, balance })

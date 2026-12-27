@@ -46,6 +46,8 @@ export function Combobox<T extends { id: number }>({
   };
 
   const enter = async () => {
+    // Barkod okuyucunun gönderdiği fazladan Enter, boş kutuda listedeki ilk kaydı seçmesin.
+    if (!text.trim() && index === 0) return;
     if (term === text && !q.isPlaceholderData && !q.isFetching) {
       const item = items[highlighted];
       if (item) pick(item);

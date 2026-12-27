@@ -29,6 +29,10 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    label: "Hızlı Satış",
+    permissions: [{ key: "satis.hizli", label: "Hızlı satış yapma (fatura, stok, kasa ve cariye işler)" }],
+  },
+  {
     label: "Kasa ve Banka",
     permissions: [
       { key: "kasa.gor", label: "Kasa ve banka hareketlerini, bakiyelerini görme" },

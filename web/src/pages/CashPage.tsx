@@ -7,11 +7,11 @@ import { CASH_ACCOUNT_TYPES, CASH_LABELS } from "../../../shared/validation.ts";
 import { api, ApiError, type CashAccount, type CashLine, type CashStatement } from "../api.ts";
 import { useAuth } from "../auth.tsx";
 import { CashDialog } from "../components/CashDialog.tsx";
-import { ChequeLink } from "../components/InvoiceLink.tsx";
+import { ChequeLink, InvoiceLink } from "../components/InvoiceLink.tsx";
 import { Alert, Button, Card, Dialog, Input, PageHeader, Spinner, table, useToast } from "../components/ui.tsx";
 
 export function CashPage() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const canMove = can("kasa.hareket");
@@ -66,6 +66,10 @@ export function CashPage() {
 
   return (
     <div className="max-w-6xl print:max-w-none">
+      <div className="mb-3 hidden text-sm print:block">
+        <b>{me.companyName}</b> · {account ? `${CASH_ACCOUNT_TYPES[account.type]} Dökümü (${currencyLabel(account.currencyCode)})` : "Kasa ve Banka Hareketleri"} ·{" "}
+        {from ? formatDate(from) : "Başlangıç"} - {formatDate(to || todayIso())}
+      </div>
       <PageHeader
         title={account ? account.name : "Kasa ve Banka"}
         subtitle={account ? [account.bankName, account.iban].filter(Boolean).join(" · ") || undefined : "Tahsilat, ödeme, gelir, gider ve transferler"}
@@ -136,7 +140,11 @@ export function CashPage() {
                     <tr key={l.id} className={table.row} title={l.createdByName ? `Kaydeden: ${l.createdByName}` : undefined}>
                       <td className={`${table.td} num whitespace-nowrap`}>{formatDate(l.date)}</td>
                       <td className={table.td}>
-                        {l.chequeId ? <ChequeLink id={l.chequeId}>{CASH_LABELS[l.kind]}</ChequeLink> : CASH_LABELS[l.kind]}
+                        {l.chequeId ? (
+                          <ChequeLink id={l.chequeId}>{CASH_LABELS[l.kind]}</ChequeLink>
+                        ) : (
+                          <InvoiceLink id={l.invoiceId}>{CASH_LABELS[l.kind]}</InvoiceLink>
+                        )}
                       </td>
                       <td className={table.td}>{l.cashAccountName}</td>
                       <td className={table.td}>
@@ -155,7 +163,7 @@ export function CashPage() {
                       {summary && <td className={`${table.td} num text-right font-medium whitespace-nowrap`}>{formatAmount(l.balance)}</td>}
                       {canMove && (
                         <td className={`${table.td} text-right print:hidden`}>
-                          {!l.chequeId && (
+                          {!l.chequeId && !l.invoiceId && (
                             <Button variant="ghost" className="h-8 px-2" onClick={() => setDeleting(l)} aria-label="Hareketi sil">
                               <Trash2 className="size-4" />
                             </Button>

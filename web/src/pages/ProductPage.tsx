@@ -93,7 +93,7 @@ function ProductDetail({ product }: { product: Product }) {
       }`}
     >
       <span className="block text-xs text-slate-500">{label}</span>
-      <span className="num font-semibold">{formatQuantity(quantity)} {unit}</span>
+      <span className={`num font-semibold ${quantity.startsWith("-") ? "text-red-700" : ""}`}>{formatQuantity(quantity)} {unit}</span>
     </button>
   );
 

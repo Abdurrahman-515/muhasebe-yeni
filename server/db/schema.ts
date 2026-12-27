@@ -280,6 +280,8 @@ export const invoices = pgTable(
     /** Genel toplamın TL karşılığı */
     baseTotal: numeric({ precision: 19, scale: 2 }).notNull(),
     notes: text().notNull().default(""),
+    /** Hızlı satış ekranından, tahsilatıyla birlikte girildi */
+    quickSale: boolean().notNull().default(false),
     cancelledAt: timestamp({ withTimezone: true }),
     createdBy: integer().references(() => users.id),
     createdAt: createdAt(),
@@ -347,6 +349,8 @@ export const cashTransactions = pgTable(
     baseAmount: numeric({ precision: 19, scale: 2 }).notNull(),
     /** Tahsilat ve ödemede cari */
     accountId: integer().references(() => accounts.id),
+    /** Hızlı satışın tahsilatıysa faturası */
+    invoiceId: integer().references(() => invoices.id),
     /** Gelir ve giderde kategori (kira, elektrik vb.) */
     category: text().notNull().default(""),
     /** Hesaplar arası transferin çıkış ve giriş satırlarını birbirine bağlar. */
@@ -360,6 +364,7 @@ export const cashTransactions = pgTable(
   },
   (t) => [
     index().on(t.cashAccountId, t.date),
+    index().on(t.invoiceId),
     index().on(t.chequeMovementId),
     index().on(t.date),
     index().on(t.accountId),

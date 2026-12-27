@@ -2,13 +2,15 @@ import { Decimal } from "decimal.js";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { foldText, formatQuantity } from "../../shared/format.ts";
+import { foldText } from "../../shared/format.ts";
 import { convertVat, INVOICE_TYPES, lineAmounts, sumAmounts, type InvoiceType } from "../../shared/invoice.ts";
 import { invoiceSchema, isoDate, type InvoiceInput } from "../../shared/validation.ts";
 import type { Db } from "../db/client.ts";
 import {
   accounts,
   accountTransactions,
+  cashAccounts,
+  cashTransactions,
   company,
   invoiceLines,
   invoices,
@@ -19,9 +21,11 @@ import {
 } from "../db/schema.ts";
 import { audit } from "../lib/audit.ts";
 import { requireAnyPermission, requirePermission } from "../lib/auth.ts";
+import { balancesByAccount } from "./accounts.ts";
+import { ensureRemovable, lockCashAccounts } from "../lib/cash.ts";
 import { AppError, parse } from "../lib/errors.ts";
 import { rateOn, resolveRate } from "../lib/exchange.ts";
-import { ensureActiveWarehouse, quantityIn, signedSum, type Tx } from "../lib/stock.ts";
+import { ensureActiveWarehouse, signedSum, type Tx } from "../lib/stock.ts";
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const invoiceType = z.enum(Object.keys(INVOICE_TYPES) as [InvoiceType, ...InvoiceType[]]);
@@ -89,18 +93,24 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
   // ---- Fatura ekranındaki seçim listeleri ----
   // Kasa ile çek ve senet ekranlarında da kullanılır.
   app.get("/api/invoice-accounts", async (req) => {
-    requireAnyPermission(req, ["fatura.duzenle", "kasa.hareket", "cek.duzenle"]);
+    const me = requireAnyPermission(req, ["fatura.duzenle", "kasa.hareket", "cek.duzenle", "satis.hizli"]);
     const { search } = parse(z.object({ search: z.string().max(200).default("") }), req.query);
+    // Bakiyeyi yalnızca cari hesapları görebilenler görür.
+    const seesBalance = me.isAdmin || me.permissions.includes("cari.gor");
     const rows = await db
       .select({ id: accounts.id, code: accounts.code, name: accounts.name, currencyCode: accounts.currencyCode })
       .from(accounts)
       .where(and(eq(accounts.active, true), ...searchWords(search, accounts.searchText)));
-    return rows.sort((a, b) => a.name.localeCompare(b.name, "tr")).slice(0, PICK_LIMIT);
+    const balances = seesBalance ? await balancesByAccount(db) : null;
+    return rows
+      .sort((a, b) => a.name.localeCompare(b.name, "tr"))
+      .slice(0, PICK_LIMIT)
+      .map((a) => ({ ...a, balances: balances ? (balances.get(a.id) ?? []) : null }));
   });
 
   /** Ürünleri, fiyatı fatura para birimine ve KDV biçimine çevrilmiş olarak verir. Kur yoksa fiyat boş gelir. */
   app.get("/api/invoice-products", async (req) => {
-    requirePermission(req, "fatura.duzenle");
+    requireAnyPermission(req, ["fatura.duzenle", "satis.hizli"]);
     const q = parse(
       z.object({
         search: z.string().max(200).default(""),
@@ -188,6 +198,12 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
       .from(invoiceLines)
       .where(eq(invoiceLines.invoiceId, id))
       .orderBy(asc(invoiceLines.position));
+    const payments = await db
+      .select({ name: cashAccounts.name, amount: cashTransactions.amount })
+      .from(cashTransactions)
+      .innerJoin(cashAccounts, eq(cashAccounts.id, cashTransactions.cashAccountId))
+      .where(eq(cashTransactions.invoiceId, id))
+      .orderBy(asc(cashTransactions.id));
     const [firm] = await db.select().from(company).where(eq(company.id, 1));
     const party = (p: typeof row.account | typeof firm) =>
       p && {
@@ -204,6 +220,7 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
       company: party(firm),
       warehouseName: row.warehouseName,
       createdByName: row.createdByName,
+      payments,
       lines,
     };
   });
@@ -243,6 +260,7 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(424247)`);
       const current = await lockInvoice(tx, id);
       if (input.type !== current.type) throw new AppError(400, "Faturanın türü değiştirilemez");
+      if (current.quickSale) throw new AppError(400, "Hızlı satış değiştirilemez; iptal edip yeniden girin");
       const number = input.number || current.number;
       await ensureNumberFree(tx, { ...input, number }, id);
       const previous = await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, id));
@@ -251,7 +269,7 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
         { ...input, number, exchangeRate },
         { accountId: current.accountId, productIds: previous.map((l) => l.productId) },
       );
-      const removed = await clearEffects(tx, id);
+      await clearEffects(tx, id);
       await tx.delete(invoiceLines).where(eq(invoiceLines.invoiceId, id));
       const [row] = await tx
         .update(invoices)
@@ -259,7 +277,6 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
         .where(eq(invoices.id, id))
         .returning();
       await writeEffects(tx, row!, lines, me.id);
-      await ensureStock(tx, removed);
       await audit(tx, {
         userId: me.id,
         action: "guncelle",
@@ -272,7 +289,7 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
     return { ok: true };
   });
 
-  /** İptal: fatura kayıtlarda kalır, cari ve stok hareketleri silinir. Geri alınamaz. */
+  /** İptal: fatura kayıtlarda kalır, cari ve stok hareketleri (hızlı satışta tahsilatı da) silinir. Geri alınamaz. */
   app.post("/api/invoices/:id/cancel", async (req) => {
     const me = requirePermission(req, "fatura.iptal");
     const { id } = parse(idParam, req.params);
@@ -284,7 +301,7 @@ export function invoiceRoutes(app: FastifyInstance, db: Db) {
       const removed = await clearEffects(tx, id);
       // Pasif depoya sessizce stok dönmesin.
       if (removed.length > 0) await ensureActiveWarehouse(tx, current.warehouseId, "warehouseId");
-      await ensureStock(tx, removed);
+      if (current.quickSale) await removePayments(tx, id);
       await tx.update(invoices).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(invoices.id, id));
       await audit(tx, {
         userId: me.id,
@@ -325,7 +342,7 @@ async function lockProducts(tx: Tx, ids: number[]) {
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 
 /** Cari, depo ve ürünleri denetler, tutarları hesaplar. Düzenlemede, faturada zaten olan pasif kartlara izin verilir. */
-async function prepare(
+export async function prepare(
   tx: Tx,
   input: InvoiceInput & { exchangeRate: string },
   existing: { accountId: number | null; productIds: number[] } = { accountId: null, productIds: [] },
@@ -374,7 +391,7 @@ async function prepare(
 }
 
 /** Fatura satırlarını, cari hareketini ve stok hareketlerini yazar. */
-async function writeEffects(tx: Tx, invoice: typeof invoices.$inferSelect, lines: Prepared["lines"], userId: number) {
+export async function writeEffects(tx: Tx, invoice: typeof invoices.$inferSelect, lines: Prepared["lines"], userId: number) {
   const kind = INVOICE_TYPES[invoice.type as InvoiceType];
   const base = { invoiceId: invoice.id, date: invoice.date, kind: invoice.type, documentNo: invoice.number, createdBy: userId };
   await tx.insert(invoiceLines).values(lines.map(({ hasStock: _hasStock, ...l }) => ({ ...l, invoiceId: invoice.id })));
@@ -398,8 +415,8 @@ async function writeEffects(tx: Tx, invoice: typeof invoices.$inferSelect, lines
     direction: kind.stock,
     quantity: l.quantity,
   }));
+  // Stok yetmese de satış durmaz; depodaki miktar eksiye düşer ve alış girilince kapanır.
   await tx.insert(stockMovements).values(movements);
-  await ensureStock(tx, movements, lines);
 }
 
 async function clearEffects(tx: Tx, invoiceId: number) {
@@ -410,25 +427,19 @@ async function clearEffects(tx: Tx, invoiceId: number) {
     .returning({ productId: stockMovements.productId, warehouseId: stockMovements.warehouseId });
 }
 
-/** Etkilenen ürünlerin depoda eksiye düşmediğini denetler; düştüyse tüm işlem geri alınır. */
-async function ensureStock(tx: Tx, touched: { productId: number; warehouseId: number }[], lines: Prepared["lines"] = []) {
-  const pairs = new Map(touched.map((t) => [`${t.productId}/${t.warehouseId}`, t]));
-  for (const t of pairs.values()) {
-    const left = await quantityIn(tx, t.productId, t.warehouseId);
-    if (!left.isNegative()) continue;
-    const [product] = await tx.select({ name: products.name }).from(products).where(eq(products.id, t.productId));
-    const index = lines.findIndex((l) => l.productId === t.productId);
-    const missing = formatQuantity(left.abs().toFixed(3));
-    throw new AppError(
-      400,
-      `"${product?.name}" için depoda yeterli stok yok (${missing} eksik)`,
-      index >= 0 ? { [`lines.${index}.quantity`]: `${missing} eksik` } : undefined,
-    );
-  }
+/** Hızlı satışın tahsilatlarını kasa/banka ve cariden siler; kasadaki para harcanmışsa izin vermez. */
+async function removePayments(tx: Tx, invoiceId: number) {
+  const rows = await tx.select().from(cashTransactions).where(eq(cashTransactions.invoiceId, invoiceId));
+  if (rows.length === 0) return;
+  const locked = await lockCashAccounts(tx, rows.map((r) => r.cashAccountId));
+  const ids = rows.map((r) => r.id);
+  await tx.delete(accountTransactions).where(inArray(accountTransactions.cashTransactionId, ids));
+  await tx.delete(cashTransactions).where(inArray(cashTransactions.id, ids));
+  for (const account of locked) await ensureRemovable(tx, account);
 }
 
 /** Otomatik numara: SF2026000001 (tür + yıl + sıra) */
-async function nextNumber(tx: Tx, type: InvoiceType, date: string) {
+export async function nextNumber(tx: Tx, type: InvoiceType, date: string) {
   const prefix = `${INVOICE_TYPES[type].prefix}${date.slice(0, 4)}`;
   const result = await tx.execute<{ n: number }>(
     sql`SELECT coalesce(max(substr(number, 7)::int), 0) + 1 AS n FROM ${invoices}
