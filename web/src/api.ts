@@ -316,6 +316,8 @@ export interface PickAccount {
   code: string;
   name: string;
   currencyCode: string;
+  /** Cari hesapları görme yetkisi yoksa boş (null) */
+  balances: { currencyCode: string; balance: string }[] | null;
 }
 
 export interface PickProduct {

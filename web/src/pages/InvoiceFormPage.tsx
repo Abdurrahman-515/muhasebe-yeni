@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Trash2, X } from "lucide-react";
+import { ArrowLeft, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { currencyLabel, formatAmount, formatPrice, formatQuantity, parseDecimal, todayIso } from "../../../shared/format.ts";
 import { convertVat, INVOICE_TYPES, lineAmounts, sumAmounts, type InvoiceType } from "../../../shared/invoice.ts";
 import { UNITS, VAT_RATES, type Unit } from "../../../shared/validation.ts";
-import { api, type Currency, type Invoice, type PickAccount, type PickProduct, type Warehouse } from "../api.ts";
+import { api, type Currency, type Invoice, type PickProduct, type Warehouse } from "../api.ts";
+import { AccountPicker } from "../components/AccountPicker.tsx";
 import { Combobox } from "../components/Combobox.tsx";
+import { StockWarning, stockOf, type LineStock } from "../components/StockWarning.tsx";
 import { Alert, Button, Card, Checkbox, Field, Input, PageHeader, Select, Spinner, table, useToast } from "../components/ui.tsx";
 import { useForm } from "../useForm.ts";
 
@@ -19,6 +21,8 @@ interface Line {
   unitPrice: string;
   discountRate: string;
   vatRate: number;
+  /** Kayıtlı faturanın satırlarında boş */
+  stock: LineStock | null;
 }
 
 /** Yeni fatura (/faturalar/yeni/:type) ve düzenleme (/faturalar/:id/duzenle) ekranı. */
@@ -75,6 +79,7 @@ function InvoiceForm({ type, invoice, warehouses }: { type: InvoiceType; invoice
         unitPrice: formatPrice(l.unitPrice),
         discountRate: Number(l.discountRate) ? formatQuantity(l.discountRate) : "",
         vatRate: l.vatRate,
+        stock: null,
       })) ?? [],
   );
   const [saving, setSaving] = useState(false);
@@ -123,6 +128,7 @@ function InvoiceForm({ type, invoice, warehouses }: { type: InvoiceType; invoice
           unitPrice: p.unitPrice === null ? "" : formatPrice(p.unitPrice),
           discountRate: "",
           vatRate: p.vatRate,
+          stock: info.stock === "C" ? stockOf(p, v.warehouseId) : null,
         },
       ];
     });
@@ -160,7 +166,7 @@ function InvoiceForm({ type, invoice, warehouses }: { type: InvoiceType; invoice
         accountId: account?.id,
         warehouseId: Number(v.warehouseId),
         exchangeRate: foreign ? v.exchangeRate : "",
-        lines: lines.map(({ key: _key, unit: _unit, ...l }) => l),
+        lines: lines.map(({ key: _key, unit: _unit, stock: _stock, ...l }) => l),
       };
       const id = invoice
         ? (await api.put(`/api/invoices/${invoice.id}`, body), invoice.id)
@@ -189,30 +195,15 @@ function InvoiceForm({ type, invoice, warehouses }: { type: InvoiceType; invoice
       >
         <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="sm:col-span-2">
-            <span className="mb-1 block text-[13px] font-medium text-slate-700">Cari *</span>
-            {account ? (
-              <div className="flex h-9 items-center justify-between rounded-md border border-slate-300 bg-slate-50 px-3">
-                <span className="truncate font-medium text-slate-900">{account.name}</span>
-                <button type="button" onClick={() => setAccount(null)} aria-label="Cariyi değiştir" className="rounded p-1 text-slate-500 hover:bg-slate-200">
-                  <X className="size-4" />
-                </button>
-              </div>
-            ) : (
-              <Combobox<PickAccount>
-                autoFocus
-                label="Cari"
-                placeholder="Cari adı, kodu veya telefonu yazın"
-                invalid={Boolean(form.errors.accountId)}
-                queryKey={["invoice-accounts"]}
-                search={(text) => api.get(`/api/invoice-accounts?${new URLSearchParams({ search: text })}`)}
-                render={(a) => <>{a.name} <span className="num text-slate-500">{a.code}</span></>}
-                onPick={(a) => {
-                  setAccount(a);
-                  if (lines.length === 0) form.set("currencyCode", a.currencyCode);
-                }}
-              />
-            )}
-            {form.errors.accountId && !account && <span className="mt-1 block text-xs text-red-600">{form.errors.accountId}</span>}
+            <AccountPicker
+              autoFocus
+              account={account}
+              error={account ? undefined : form.errors.accountId}
+              onChange={(a) => {
+                setAccount(a);
+                if (a && lines.length === 0) form.set("currencyCode", a.currencyCode);
+              }}
+            />
           </div>
           <Field label="Fatura no" error={form.errors.number} hint={info.issued ? "Boş bırakırsanız otomatik verilir" : "Size gelen faturanın numarası"}>
             <Input maxLength={30} {...form.bind("number")} />
@@ -312,6 +303,7 @@ function InvoiceForm({ type, invoice, warehouses }: { type: InvoiceType; invoice
                           <div className="flex-1">{cell("quantity", "miktar")}</div>
                           <span className="text-xs text-slate-500">{UNITS[l.unit]}</span>
                         </div>
+                        <StockWarning stock={l.stock} warehouseId={v.warehouseId} quantity={l.quantity} unit={l.unit} />
                       </td>
                       <td className={table.td}>{cell("unitPrice", "birim fiyat")}</td>
                       <td className={table.td}>{cell("discountRate", "iskonto")}</td>

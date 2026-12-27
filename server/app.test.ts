@@ -344,12 +344,15 @@ describe("kurulum, giriş ve yetkiler", () => {
       expect((await call("POST", "/api/products", { ...card, barcode: "", vatRate: 18 })).statusCode).toBe(400);
     });
 
-    it("giriş, çıkış, transfer ve sayımı işler; stok eksiye düşmez", async () => {
+    it("giriş, çıkış, transfer ve sayımı işler; stok eksiye düşebilir", async () => {
       expect((await move({ quantity: "10,5" })).statusCode).toBe(200);
       const tooMany = await move({ kind: "CIKIS", quantity: "11" });
-      expect(tooMany.statusCode).toBe(400);
-      expect(tooMany.json().fields.quantity).toBe("Depoda 10,5 var");
+      expect(tooMany.statusCode).toBe(200);
+      expect(await stocks()).toEqual(["-0.500"]);
+      expect((await call("GET", "/api/products?stock=eksi")).json().total).toBe(1);
+      expect((await call("DELETE", `/api/stock-movements/${tooMany.json().id}`)).statusCode).toBe(200);
       expect(await stocks()).toEqual(["10.500"]);
+      expect((await call("GET", "/api/products?stock=eksi")).json().total).toBe(0);
 
       expect((await move({ kind: "TRANSFER", quantity: "4" })).statusCode).toBe(400);
       expect((await move({ kind: "TRANSFER", quantity: "4", toWarehouseId: main })).statusCode).toBe(400);
@@ -366,9 +369,11 @@ describe("kurulum, giriş ve yetkiler", () => {
       expect(later).toMatchObject({ opening: "4.000", closing: "4.000", lines: [] });
     });
 
-    it("aynı anda gelen çıkışlar stoğu eksiye düşüremez", async () => {
+    it("aynı anda gelen çıkışların hepsi işlenir", async () => {
       const results = await Promise.all([1, 2, 3].map(() => move({ kind: "CIKIS", quantity: "4", warehouseId: shop })));
-      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 400, 400]);
+      expect(results.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+      expect(await stocks()).toEqual(["5.000", "-8.000"]);
+      for (const r of results.slice(1)) await call("DELETE", `/api/stock-movements/${r.json().id}`);
     });
 
     it("arama ve kritik stok süzgeci çalışır", async () => {
@@ -383,8 +388,6 @@ describe("kurulum, giriş ve yetkiler", () => {
     it("hareket silme ve kart/depo kısıtları", async () => {
       const lines = (await call("GET", `/api/products/${id}/movements`)).json().lines;
       const find = (kind: string) => lines.find((l: { kind: string }) => l.kind === kind).id;
-      // İlk giriş silinirse stok eksiye düşer
-      expect((await call("DELETE", `/api/stock-movements/${find("GIRIS")}`)).statusCode).toBe(400);
       expect((await call("DELETE", `/api/stock-movements/${find("CIKIS")}`)).statusCode).toBe(200);
       // Transfer silinince iki satırı da gider
       expect((await call("DELETE", `/api/stock-movements/${find("TRANSFER")}`)).statusCode).toBe(200);
@@ -466,12 +469,12 @@ describe("kurulum, giriş ve yetkiler", () => {
       expect((await call("POST", "/api/invoices", invoice({ number: "SF2026000001" }))).statusCode).toBe(409);
     });
 
-    it("yetersiz stokta hiçbir şey kaydedilmez", async () => {
-      const res = await call("POST", "/api/invoices", invoice({ lines: [line({ quantity: "60" }), line({ quantity: "31" })] }));
-      expect(res.statusCode).toBe(400);
-      expect(res.json().fields["lines.0.quantity"]).toBe("1 eksik");
+    it("stok yetmese de satılır; stok eksiye düşer, iptalde geri gelir", async () => {
+      const res = await call("POST", "/api/invoices", invoice({ number: "EKSI-1", lines: [line({ quantity: "60" }), line({ quantity: "31" })] }));
+      expect(res.statusCode).toBe(200);
+      expect(await stock()).toBe("-1.000");
+      expect((await call("POST", `/api/invoices/${res.json().id}/cancel`)).statusCode).toBe(200);
       expect(await stock()).toBe("90.000");
-      expect((await call("GET", "/api/invoices?type=SATIS")).json().total).toBe(1);
     });
 
     it("aynı anda kesilen faturalar farklı numara alır", async () => {
@@ -488,10 +491,13 @@ describe("kurulum, giriş ve yetkiler", () => {
       expect(await stock()).toBe("80.000");
       expect(await balance()).toEqual([{ currencyCode: "TRY", balance: "-240.00" }]);
       expect((await call("GET", `/api/invoices/${saleId}`)).json()).toMatchObject({ number: "SF2026000001" });
-      // Satılmış malın alışı azaltılamaz ve iptal edilemez
+      // Satılmış malın alışı da azaltılabilir; stok eksiye düşer
       const less = invoice({ type: "ALIS", number: "T-1", lines: [line({ quantity: "19", unitPrice: "3" })] });
-      expect((await call("PUT", `/api/invoices/${purchaseId}`, less)).statusCode).toBe(400);
-      expect((await call("POST", `/api/invoices/${purchaseId}/cancel`)).statusCode).toBe(400);
+      expect((await call("PUT", `/api/invoices/${purchaseId}`, less)).statusCode).toBe(200);
+      expect(await stock()).toBe("-1.000");
+      const full = { ...less, lines: [line({ quantity: "100", unitPrice: "3" })] };
+      expect((await call("PUT", `/api/invoices/${purchaseId}`, full)).statusCode).toBe(200);
+      expect(await balance()).toEqual([{ currencyCode: "TRY", balance: "-240.00" }]);
       expect((await call("PUT", `/api/invoices/${saleId}`, invoice({ type: "ALIS" }))).statusCode).toBe(400);
       expect(await stock()).toBe("80.000");
     });
@@ -521,7 +527,7 @@ describe("kurulum, giriş ve yetkiler", () => {
       const list = (await call("GET", "/api/invoices?search=fatura+carisi")).json();
       expect(list.invoices.map((i: { type: string }) => i.type)).toEqual(["SATIS", "ALIS_IADE", "SATIS_IADE", "SATIS", "ALIS"]);
       expect(list.totals.find((t: { type: string }) => t.type === "SATIS")).toMatchObject({ count: 2, baseTotal: "625.20" });
-      expect((await call("GET", "/api/invoices?status=iptal")).json().total).toBe(3);
+      expect((await call("GET", "/api/invoices?status=iptal")).json().total).toBe(4);
       expect((await call("GET", "/api/invoices?search=sf2026000001")).json().total).toBe(1);
     });
 
@@ -844,12 +850,15 @@ describe("kurulum, giriş ve yetkiler", () => {
       expect([await owed(), await cash(kasa), await cash(bank)]).toEqual([24, 70, 20]);
     });
 
-    it("stok yetmezse hiçbir şey kaydedilmez; eşzamanlı satışlar stoğu aşamaz", async () => {
-      expect((await sell({ lines: [line({ quantity: "7" })], payments: [{ cashAccountId: kasa, amount: "210" }] })).statusCode).toBe(400);
-      expect(await cash(kasa)).toBe(70);
-      const results = await Promise.all([1, 2, 3, 4].map(() => sell()));
-      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 200, 200, 400]);
-      expect(new Set(results.filter((r) => r.statusCode === 200).map((r) => r.json().number)).size).toBe(3);
+    it("stok yetmese de satılır; eşzamanlı satışlar farklı numara alır", async () => {
+      const over = await sell({ lines: [line({ quantity: "7" })], payments: [{ cashAccountId: kasa, amount: "210" }] });
+      expect(over.statusCode).toBe(200);
+      expect([await stock(), await cash(kasa)]).toEqual([-1, 280]);
+      expect((await call("POST", `/api/invoices/${over.json().id}/cancel`)).statusCode).toBe(200);
+      expect([await stock(), await cash(kasa)]).toEqual([6, 70]);
+      const results = await Promise.all([1, 2, 3].map(() => sell()));
+      expect(results.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+      expect(new Set(results.map((r) => r.json().number)).size).toBe(3);
       expect([await stock(), await cash(kasa)]).toEqual([0, 250]);
     });
 
@@ -869,7 +878,7 @@ describe("kurulum, giriş ve yetkiler", () => {
       expect(edit.statusCode).toBe(400);
       expect((await call("POST", `/api/invoices/${id}/cancel`)).statusCode).toBe(200);
       expect([await stock(), await cash(kasa)]).toEqual([2, 190]);
-      expect((await call("GET", "/api/quick-sales/today")).json()).toMatchObject({ count: 4, total: "234.00", sales: [{ id, cancelled: true }, {}, {}, {}, {}] });
+      expect((await call("GET", "/api/quick-sales/today")).json()).toMatchObject({ count: 4, total: "234.00", sales: [{ id, cancelled: true }, {}, {}, {}, {}, {}] });
       // Kasadaki para harcandıysa iptal edilemez
       await call("POST", "/api/cash-transactions", {
         kind: "GIDER", cashAccountId: kasa, date: "2026-12-20", amount: "180", exchangeRate: "", toCashAccountId: null, accountId: null,
@@ -883,6 +892,15 @@ describe("kurulum, giriş ve yetkiler", () => {
       const can = cookieOf(await call("POST", "/api/auth/login", { username: "can", password: "can1234" }));
       expect((await call("GET", "/api/quick-sales/today", undefined, can)).statusCode).toBe(403);
       expect((await call("POST", "/api/quick-sales", {}, can)).statusCode).toBe(403);
+    });
+
+    it("cari seçerken bakiye gelir; cari görme yetkisi olmayana gelmez", async () => {
+      const url = "/api/invoice-accounts?search=veresiye";
+      expect((await call("GET", url)).json()).toMatchObject([{ id: customer, balances: [{ currencyCode: "TRY", balance: "24.00" }] }]);
+      const roleId = (await call("POST", "/api/roles", { name: "Tezgâhtar", description: "", permissions: ["satis.hizli"] })).json().id;
+      await call("POST", "/api/users", { fullName: "Tezgâhtar", username: "tezgah", password: "tezgah123", roleId, active: true });
+      const seller = cookieOf(await call("POST", "/api/auth/login", { username: "tezgah", password: "tezgah123" }));
+      expect((await call("GET", url, undefined, seller)).json()).toMatchObject([{ id: customer, balances: null }]);
     });
   });
 

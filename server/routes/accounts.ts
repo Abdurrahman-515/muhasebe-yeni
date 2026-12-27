@@ -299,7 +299,7 @@ async function currencyOrder(db: Db) {
 }
 
 /** Her cari için sıfırdan farklı bakiyeler, para birimine göre ayrı ayrı. */
-async function balancesByAccount(db: Db, accountId?: number) {
+export async function balancesByAccount(db: Db, accountId?: number) {
   const balance = sql<string>`sum(CASE WHEN ${accountTransactions.direction} = 'B' THEN ${accountTransactions.amount} ELSE -${accountTransactions.amount} END)`;
   const rows = await db
     .select({ accountId: accountTransactions.accountId, currencyCode: accountTransactions.currencyCode, balance })

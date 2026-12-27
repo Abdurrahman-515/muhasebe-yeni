@@ -9,6 +9,7 @@ import { api, ApiError, type CashAccount, type PickAccount, type PickProduct, ty
 import { AccountPicker } from "../components/AccountPicker.tsx";
 import { Combobox } from "../components/Combobox.tsx";
 import { InvoiceLink } from "../components/InvoiceLink.tsx";
+import { StockWarning, stockOf, type LineStock } from "../components/StockWarning.tsx";
 import { Receipt } from "../components/Receipt.tsx";
 import { Alert, Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, Spinner, table, useToast } from "../components/ui.tsx";
 
@@ -22,6 +23,7 @@ interface Line {
   quantity: string;
   unitPrice: string;
   vatRate: number;
+  stock: LineStock | null;
 }
 
 export function QuickSalePage() {
@@ -94,7 +96,7 @@ function QuickSale({ warehouses, cashAccounts }: { warehouses: Warehouse[]; cash
         productId: p.id, description: p.name, unit: p.unit, vatRate: p.vatRate, unitPrice: p.unitPrice === null ? "" : formatPrice(p.unitPrice),
       };
       // Son okutulan ürün en üstte
-      return [{ ...line, quantity: formatQuantity(quantity.toFixed(3)) }, ...rest];
+      return [{ ...line, stock: stockOf(p, warehouseId), quantity: formatQuantity(quantity.toFixed(3)) }, ...rest];
     });
   };
 
@@ -158,7 +160,7 @@ function QuickSale({ warehouses, cashAccounts }: { warehouses: Warehouse[]; cash
         accountId: account?.id ?? null,
         payments,
         notes: "",
-        lines: lines.map(({ unit: _unit, ...l }) => ({ ...l, discountRate: discount })),
+        lines: lines.map(({ unit: _unit, stock: _stock, ...l }) => ({ ...l, discountRate: discount })),
       });
       for (const key of ["invoices", "accounts", "products", "cash", "quick-sales"]) void qc.invalidateQueries({ queryKey: [key] });
       setDone({ sale, change });
@@ -246,6 +248,7 @@ function QuickSale({ warehouses, cashAccounts }: { warehouses: Warehouse[]; cash
                       <tr key={l.productId}>
                         <td className={table.td}>
                           <span className="font-medium text-slate-900">{l.description}</span>
+                          <StockWarning stock={l.stock} warehouseId={warehouseId} quantity={l.quantity} unit={l.unit} />
                           {problems.length > 0 && <span className="block text-xs text-red-600">{problems.join(", ")}</span>}
                         </td>
                         <td className={table.td}>
