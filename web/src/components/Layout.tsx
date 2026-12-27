@@ -44,12 +44,8 @@ const MAIN: NavItem[] = [
   { to: "/faturalar", label: "Faturalar", icon: FileText, permission: "fatura.gor" },
   { to: "/kasa", label: "Kasa ve Banka", icon: Wallet, permission: "kasa.gor" },
   { to: "/cekler", label: "Çek ve Senet", icon: Banknote, permission: "cek.gor" },
+  { to: "/raporlar", label: "Raporlar", icon: BarChart3, permission: "rapor.gor" },
   { to: "/kurlar", label: "Döviz Kurları", icon: TrendingUp, permission: "kur.gor" },
-];
-
-/** Sonraki aşamalarda gelecek bölümler; menüde "yakında" olarak görünür. */
-const UPCOMING = [
-  { label: "Raporlar", icon: BarChart3 },
 ];
 
 const SETTINGS: NavItem[] = [
@@ -91,15 +87,6 @@ function Sidebar() {
   return (
     <nav className="flex h-full flex-col overflow-y-auto bg-navy-900 px-2 py-4">
       <NavSection items={MAIN} />
-      <div className="mb-4">
-        <div className="mb-1 px-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Yakında</div>
-        {UPCOMING.map((u) => (
-          <div key={u.label} className="flex cursor-default items-center gap-2.5 px-3 py-2 text-sm text-slate-500" title="Sonraki aşamalarda eklenecek">
-            <u.icon className="size-4 shrink-0" />
-            {u.label}
-          </div>
-        ))}
-      </div>
       <NavSection title="Ayarlar" items={SETTINGS} />
     </nav>
   );

@@ -32,10 +32,9 @@ Toptan, perakende ve hizmet işleri için ön muhasebe programı.
 - **Hızlı Satış**: barkodla kasa satışı; nakit, kart, parçalı veya veresiye; para üstü ve bilgi fişi
 - **Kasa ve Banka**: tahsilat, ödeme, gelir, gider, hesaplar arası transfer; tahsilat ve ödeme cariye kendiliğinden işler
 - **Çek ve Senet**: alınan ve verilen evrak, vade takibi, bankaya verme, tahsil, ciro, iade, karşılıksız, ödeme
+- **Raporlar**: satış ve kâr, KDV özeti, gelir-gider, cari bakiyeler, stok değeri. Maliyet, alış faturalarının ağırlıklı ortalamasıdır; alış yoksa karttaki alış fiyatı kullanılır.
 - **Döviz Kurları**: TCMB kurları ve elle kur girişi
 - **Ayarlar**: firma bilgileri, depolar, kasa ve banka hesapları, kullanıcılar, roller, işlem geçmişi
-
-Sırada: raporlar.
 
 ## Klasörler
 

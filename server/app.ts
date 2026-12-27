@@ -14,6 +14,7 @@ import { cashRoutes } from "./routes/cash.ts";
 import { chequeRoutes } from "./routes/cheques.ts";
 import { invoiceRoutes } from "./routes/invoices.ts";
 import { quickSaleRoutes } from "./routes/quickSales.ts";
+import { reportRoutes } from "./routes/reports.ts";
 import { productRoutes } from "./routes/products.ts";
 import { rateRoutes } from "./routes/rates.ts";
 
@@ -39,6 +40,7 @@ export async function buildApp(db: Db, opts: { logger?: boolean } = {}) {
   productRoutes(app, db);
   invoiceRoutes(app, db);
   quickSaleRoutes(app, db);
+  reportRoutes(app, db);
   cashRoutes(app, db);
   chequeRoutes(app, db);
 

@@ -904,6 +904,108 @@ describe("kurulum, giriş ve yetkiler", () => {
     });
   });
 
+  describe("raporlar", () => {
+    const call = (method: "GET" | "POST", url: string, payload?: object, cookie = admin) =>
+      app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+    const report = async (name: string, from = "2031-01-01", to = "2031-01-31") =>
+      (await call("GET", `/api/reports/${name}?from=${from}&to=${to}`)).json();
+    let product = 0;
+    let unpriced = 0;
+    let account = 0;
+    let warehouse = 0;
+    let bank = 0;
+
+    it("hazırlık: alış, satış, iade, iptal, gelir ve gider", async () => {
+      warehouse = (await call("GET", "/api/warehouses")).json().find((w: { active: boolean }) => w.active).id;
+      const card = async (name: string, purchasePrice: string) =>
+        (
+          await call("POST", "/api/products", {
+            code: "", barcode: "", name, type: "URUN", category: "", unit: "ADET", vatRate: 20, purchasePrice, purchaseCurrency: "TRY",
+            salePrice: "300", saleCurrency: "TRY", saleVatIncluded: false, minStock: "", notes: "", active: true,
+          })
+        ).json().id;
+      product = await card("Rapor Ürünü", "999");
+      unpriced = await card("Maliyetsiz Ürün", "");
+      account = (
+        await call("POST", "/api/accounts", {
+          code: "", name: "Rapor Carisi", type: "HER_IKISI", contactName: "", taxOffice: "", taxNumber: "", address: "", district: "",
+          city: "", phone: "", email: "", notes: "", currencyCode: "TRY", active: true,
+        })
+      ).json().id;
+      bank = (await call("POST", "/api/cash-accounts", { name: "Rapor Bankası", type: "BANKA", currencyCode: "TRY", bankName: "", iban: "", active: true })).json().id;
+      const invoice = async (type: string, date: string, quantity: string, unitPrice: string, x: object = {}) => {
+        const res = await call("POST", "/api/invoices", {
+          type, number: type === "SATIS" ? "" : `R-${date}`, accountId: account, warehouseId: warehouse, date, dueDate: "", currencyCode: "TRY",
+          exchangeRate: "", vatIncluded: false, notes: "",
+          lines: [{ productId: product, description: "Satır", quantity, unitPrice, discountRate: "", vatRate: 20, ...x }],
+        });
+        expect(res.statusCode).toBe(200);
+        return res.json().id;
+      };
+      await invoice("ALIS", "2031-01-05", "10", "100");
+      await invoice("ALIS", "2031-01-06", "10", "200");
+      await invoice("SATIS", "2031-01-10", "4", "300");
+      await invoice("SATIS_IADE", "2031-01-11", "1", "300");
+      const cancelled = await invoice("SATIS", "2031-01-12", "5", "300");
+      await call("POST", `/api/invoices/${cancelled}/cancel`);
+      // Dönem dışı
+      await invoice("SATIS", "2031-02-01", "1", "300");
+      await invoice("ALIS", "2031-02-01", "10", "900");
+      for (const [kind, amount, category] of [["GIDER", "100", "Kira"], ["GELIR", "30", "Faiz"]]) {
+        const res = await call("POST", "/api/cash-transactions", {
+          kind, cashAccountId: bank, date: "2031-01-15", amount, exchangeRate: "", toCashAccountId: null, accountId: null,
+          accountCurrency: "", otherAmount: "", category, documentNo: "", description: "",
+        });
+        expect(res.statusCode).toBe(200);
+      }
+    });
+
+    it("satış ve kâr ortalama maliyetle hesaplanır, iade düşülür", async () => {
+      const r = await report("sales");
+      expect(r.total).toEqual({ net: "900.00", cost: "450.00", profit: "450.00", margin: "50.0", vat: "180.00", invoiceCount: 1 });
+      expect(r.products).toMatchObject([{ id: product, quantity: "3.000", costKnown: true, profit: "450.00" }]);
+      expect(r.days.map((d: { date: string }) => d.date)).toEqual(["2031-01-11", "2031-01-10"]);
+      expect((await call("GET", "/api/reports/sales?from=2031-02-01&to=2031-01-01")).statusCode).toBe(400);
+    });
+
+    it("KDV oranlara ayrılır; iadeler karşı tarafa yazılır", async () => {
+      expect(await report("vat")).toEqual({
+        rows: [{ rate: 20, salesNet: "1200.00", salesVat: "240.00", purchaseNet: "3300.00", purchaseVat: "660.00" }],
+        total: { salesNet: "1200.00", salesVat: "240.00", purchaseNet: "3300.00", purchaseVat: "660.00" },
+        difference: "-420.00",
+      });
+    });
+
+    it("gelir-gider sonucu satış kârını da içerir", async () => {
+      expect(await report("income")).toMatchObject({
+        grossProfit: "450.00", income: "30.00", expense: "100.00", result: "380.00",
+        categories: [{ kind: "GIDER", category: "Kira", count: 1 }, { kind: "GELIR", category: "Faiz" }],
+      });
+    });
+
+    it("cari bakiye ve stok değeri seçilen günün sonuna göredir", async () => {
+      const mine = async (to: string) => (await report("balances", to, to)).rows.find((r: { accountId: number }) => r.accountId === account);
+      expect(await mine("2031-01-31")).toMatchObject({ balance: "-2520.00", lastDate: "2031-01-11" });
+      expect(await mine("2031-01-01")).toBeUndefined();
+      const stock = async (to: string) => await report("stock", to, to);
+      const found = (r: { rows: { id: number }[] }) => r.rows.find((x) => x.id === product);
+      expect(found(await stock("2031-01-31"))).toMatchObject({ quantity: "17.000", unitCost: "150.0000", value: "2550.00" });
+      await call("POST", `/api/products/${unpriced}/movements`, {
+        kind: "CIKIS", warehouseId: warehouse, toWarehouseId: null, date: "2031-01-20", quantity: "2", documentNo: "", description: "",
+      });
+      const before = await stock("2031-01-19");
+      const after = await stock("2031-01-20");
+      expect([after.total, after.negativeCount - before.negativeCount, after.unknownCount - before.unknownCount]).toEqual([before.total, 1, 1]);
+    });
+
+    it("yetki ister", async () => {
+      const can = cookieOf(await call("POST", "/api/auth/login", { username: "can", password: "can1234" }));
+      for (const name of ["sales", "vat", "income", "balances", "stock"]) {
+        expect((await call("GET", `/api/reports/${name}?from=2031-01-01&to=2031-01-31`, undefined, can)).statusCode).toBe(403);
+      }
+    });
+  });
+
   it("form ile gönderilen (JSON olmayan) istekleri reddeder", async () => {
     const res = await app.inject({
       method: "POST",
