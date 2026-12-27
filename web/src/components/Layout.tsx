@@ -18,6 +18,7 @@ import {
   Users,
   UsersRound,
   Wallet,
+  Warehouse,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -37,12 +38,12 @@ interface NavItem {
 const MAIN: NavItem[] = [
   { to: "/", label: "Ana Sayfa", icon: House },
   { to: "/cariler", label: "Cari Hesaplar", icon: UsersRound, permission: "cari.gor" },
+  { to: "/stok", label: "Stok ve Depo", icon: Package, permission: "stok.gor" },
   { to: "/kurlar", label: "Döviz Kurları", icon: TrendingUp, permission: "kur.gor" },
 ];
 
 /** Sonraki aşamalarda gelecek bölümler; menüde "yakında" olarak görünür. */
 const UPCOMING = [
-  { label: "Stok ve Depo", icon: Package },
   { label: "Faturalar", icon: FileText },
   { label: "Kasa ve Banka", icon: Wallet },
   { label: "Çek ve Senet", icon: Banknote },
@@ -52,6 +53,7 @@ const UPCOMING = [
 
 const SETTINGS: NavItem[] = [
   { to: "/ayarlar/firma", label: "Firma Bilgileri", icon: Building2 },
+  { to: "/ayarlar/depolar", label: "Depolar", icon: Warehouse, permission: "depo.yonet" },
   { to: "/ayarlar/kullanicilar", label: "Kullanıcılar", icon: Users, permission: "kullanici.yonet" },
   { to: "/ayarlar/roller", label: "Roller ve Yetkiler", icon: ShieldCheck, permission: "kullanici.yonet" },
   { to: "/ayarlar/islem-gecmisi", label: "İşlem Geçmişi", icon: History, permission: "islem_gecmisi.gor" },

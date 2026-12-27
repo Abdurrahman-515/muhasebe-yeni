@@ -23,6 +23,9 @@ const ENTITIES: Record<string, string> = {
   doviz: "Döviz",
   kur: "Kur",
   cari: "Cari hesap",
+  urun: "Ürün kartı",
+  stok_hareket: "Stok hareketi",
+  depo: "Depo",
   cari_hareket: "Cari hareket",
 };
 

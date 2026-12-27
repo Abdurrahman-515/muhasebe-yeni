@@ -39,15 +39,27 @@ export function formatAmount(value: string | null | undefined): string {
 }
 
 /**
- * Kullanıcının yazdığı tutarı "1234.56" biçimine çevirir; anlaşılmıyorsa null döner.
- * Virgül ondalık ayracıdır. Nokta, üçlü gruplardaysa binlik ("1.250" = 1250), değilse ondalıktır ("12.5").
+ * Kullanıcının yazdığı sayıyı "1234.56" biçimine çevirir; anlaşılmıyorsa null döner.
+ * Virgül ondalık ayracıdır. Nokta, üçlü gruplardaysa binlik ("1.250" = 1250), değilse ondalıktır ("12.5", "0.250").
  */
-export function parseAmount(input: string): string | null {
+export function parseDecimal(input: string, maxDecimals: number): string | null {
   let v = input.trim().replace(/\s/g, "");
-  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(v)) v = v.replaceAll(".", "");
+  if (/^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(v)) v = v.replaceAll(".", "");
   v = v.replace(",", ".");
-  return /^\d{1,12}(\.\d{1,2})?$/.test(v) ? v : null;
+  const match = /^\d{1,12}(?:\.(\d+))?$/.exec(v);
+  return match && (match[1]?.length ?? 0) <= maxDecimals ? v : null;
 }
+
+export const parseAmount = (input: string) => parseDecimal(input, 2);
+
+const quantityFormatter = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 3 });
+const priceFormatter = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+/** "1250.500" -> "1.250,5" */
+export const formatQuantity = (value: string) => quantityFormatter.format(value as Intl.StringNumericLiteral);
+
+/** Birim fiyat: en az 2, en çok 4 ondalık. */
+export const formatPrice = (value: string) => priceFormatter.format(value as Intl.StringNumericLiteral);
 
 const FOLD: Record<string, string> = { ı: "i", ş: "s", ğ: "g", ü: "u", ö: "o", ç: "c", â: "a", î: "i", û: "u" };
 
