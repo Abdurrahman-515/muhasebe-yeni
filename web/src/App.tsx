@@ -10,10 +10,13 @@ import { AuditPage } from "./pages/AuditPage.tsx";
 import { CompanyPage } from "./pages/CompanyPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
+import { ProductPage } from "./pages/ProductPage.tsx";
+import { ProductsPage } from "./pages/ProductsPage.tsx";
 import { RatesPage } from "./pages/RatesPage.tsx";
 import { RolesPage } from "./pages/RolesPage.tsx";
 import { SetupPage } from "./pages/SetupPage.tsx";
 import { UsersPage } from "./pages/UsersPage.tsx";
+import { WarehousesPage } from "./pages/WarehousesPage.tsx";
 import type { Permission } from "../../shared/permissions.ts";
 import type { ReactNode } from "react";
 
@@ -52,8 +55,11 @@ export function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/cariler" element={<Guard permission="cari.gor"><AccountsPage /></Guard>} />
           <Route path="/cariler/:id" element={<Guard permission="cari.gor"><AccountPage /></Guard>} />
+          <Route path="/stok" element={<Guard permission="stok.gor"><ProductsPage /></Guard>} />
+          <Route path="/stok/:id" element={<Guard permission="stok.gor"><ProductPage /></Guard>} />
           <Route path="/kurlar" element={<Guard permission="kur.gor"><RatesPage /></Guard>} />
           <Route path="/ayarlar/firma" element={<CompanyPage />} />
+          <Route path="/ayarlar/depolar" element={<Guard permission="depo.yonet"><WarehousesPage /></Guard>} />
           <Route path="/ayarlar/kullanicilar" element={<Guard permission="kullanici.yonet"><UsersPage /></Guard>} />
           <Route path="/ayarlar/roller" element={<Guard permission="kullanici.yonet"><RolesPage /></Guard>} />
           <Route path="/ayarlar/islem-gecmisi" element={<Guard permission="islem_gecmisi.gor"><AuditPage /></Guard>} />

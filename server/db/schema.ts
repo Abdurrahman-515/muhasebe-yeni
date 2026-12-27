@@ -13,6 +13,7 @@ import {
   text,
   timestamp,
   unique,
+  uuid,
   varchar,
 } from "drizzle-orm/pg-core";
 
@@ -164,6 +165,77 @@ export const accountTransactions = pgTable(
     index().on(t.accountId, t.currencyCode, t.date),
     check("account_transactions_direction_check", sql`${t.direction} IN ('B', 'A')`),
     check("account_transactions_amount_check", sql`${t.amount} > 0`),
+  ],
+);
+
+export const warehouses = pgTable("warehouses", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull().unique(),
+  active: boolean().notNull().default(true),
+  createdAt: createdAt(),
+});
+
+/** Ürün ve hizmet kartları. */
+export const products = pgTable("products", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  code: varchar({ length: 30 }).notNull().unique(),
+  barcode: varchar({ length: 50 }).unique(),
+  name: text().notNull(),
+  /** URUN veya HIZMET; hizmetin stoğu tutulmaz. */
+  type: varchar({ length: 10 }).notNull(),
+  category: text().notNull().default(""),
+  unit: varchar({ length: 10 }).notNull(),
+  vatRate: smallint().notNull(),
+  /** KDV hariç alış fiyatı */
+  purchasePrice: numeric({ precision: 19, scale: 4 }).notNull().default("0"),
+  purchaseCurrency: varchar({ length: 3 })
+    .notNull()
+    .default("TRY")
+    .references(() => currencies.code),
+  salePrice: numeric({ precision: 19, scale: 4 }).notNull().default("0"),
+  saleCurrency: varchar({ length: 3 })
+    .notNull()
+    .default("TRY")
+    .references(() => currencies.code),
+  saleVatIncluded: boolean().notNull().default(false),
+  /** Stok bu miktara inince uyarılır; 0 ise uyarı yok. */
+  minStock: numeric({ precision: 19, scale: 3 }).notNull().default("0"),
+  notes: text().notNull().default(""),
+  active: boolean().notNull().default(true),
+  searchText: text().notNull().default(""),
+  createdAt: createdAt(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Stok hareketleri. Miktar saklanmaz, her zaman bu tablodan hesaplanır. */
+export const stockMovements = pgTable(
+  "stock_movements",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    productId: integer()
+      .notNull()
+      .references(() => products.id),
+    warehouseId: integer()
+      .notNull()
+      .references(() => warehouses.id),
+    date: date({ mode: "string" }).notNull(),
+    /** ACILIS, GIRIS, CIKIS, FIRE, SAYIM, TRANSFER; sonraki aşamalarda fatura vb. eklenecek. */
+    kind: varchar({ length: 20 }).notNull(),
+    /** G: giriş, C: çıkış */
+    direction: varchar({ length: 1 }).notNull(),
+    quantity: numeric({ precision: 19, scale: 3 }).notNull(),
+    /** Depolar arası transferin çıkış ve giriş satırlarını birbirine bağlar. */
+    transferId: uuid(),
+    documentNo: text().notNull().default(""),
+    description: text().notNull().default(""),
+    createdBy: integer().references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.productId, t.date),
+    index().on(t.warehouseId),
+    check("stock_movements_direction_check", sql`${t.direction} IN ('G', 'C')`),
+    check("stock_movements_quantity_check", sql`${t.quantity} > 0`),
   ],
 );
 

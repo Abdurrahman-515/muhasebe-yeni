@@ -1,4 +1,4 @@
-import type { AccountInput, AccountType, TransactionKind } from "../../shared/validation.ts";
+import type { AccountInput, AccountType, ProductInput, ProductType, StockKind, TransactionKind, Unit } from "../../shared/validation.ts";
 
 export class ApiError extends Error {
   constructor(
@@ -185,4 +185,61 @@ export interface Statement {
   credit: string;
   closing: string;
   lines: StatementLine[];
+}
+
+export interface Warehouse {
+  id: number;
+  name: string;
+  active: boolean;
+}
+
+export interface ProductRow {
+  id: number;
+  code: string;
+  barcode: string | null;
+  name: string;
+  type: ProductType;
+  category: string;
+  unit: Unit;
+  vatRate: number;
+  salePrice: string;
+  saleCurrency: string;
+  saleVatIncluded: boolean;
+  active: boolean;
+  quantity: string;
+  /** Miktar, karttaki en az stok miktarına inmiş */
+  low: boolean;
+}
+
+export interface ProductsResponse {
+  total: number;
+  products: ProductRow[];
+  categories: string[];
+}
+
+export interface Product extends ProductInput {
+  id: number;
+  quantity: string;
+  stocks: { warehouseId: number; name: string; quantity: string }[];
+}
+
+export interface StockLine {
+  id: number;
+  date: string;
+  kind: StockKind;
+  direction: "G" | "C";
+  quantity: string;
+  warehouseName: string;
+  documentNo: string;
+  description: string;
+  createdByName: string | null;
+  balance: string;
+}
+
+export interface StockStatement {
+  opening: string;
+  incoming: string;
+  outgoing: string;
+  closing: string;
+  lines: StockLine[];
 }

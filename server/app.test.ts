@@ -298,6 +298,113 @@ describe("kurulum, giriş ve yetkiler", () => {
     });
   });
 
+  describe("stok ve depo", () => {
+    const card = {
+      code: "", barcode: "8690000000017", name: "Çay Bardağı", type: "URUN", category: "Mutfak", unit: "ADET", vatRate: 20,
+      purchasePrice: "10,1234", purchaseCurrency: "TRY", salePrice: "1.250,50", saleCurrency: "TRY", saleVatIncluded: true,
+      minStock: "5", notes: "", active: true,
+    };
+    const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object, cookie = admin) =>
+      app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+    let id = 0;
+    let main = 0;
+    let shop = 0;
+    const move = (x: object) =>
+      call("POST", `/api/products/${id}/movements`, {
+        date: "2026-12-10", kind: "GIRIS", warehouseId: main, toWarehouseId: null, quantity: "1", documentNo: "", description: "", ...x,
+      });
+    const stocks = async () =>
+      (await call("GET", `/api/products/${id}`)).json().stocks.map((s: { quantity: string }) => s.quantity);
+
+    it("ilk depo hazır gelir, yeni depo eklenir", async () => {
+      const list = (await call("GET", "/api/warehouses")).json();
+      expect(list).toMatchObject([{ name: "Merkez Depo", active: true }]);
+      main = list[0].id;
+      expect((await call("DELETE", `/api/warehouses/${main}`)).statusCode).toBe(400);
+      shop = (await call("POST", "/api/warehouses", { name: "Mağaza", active: true })).json().id;
+      expect((await call("POST", "/api/warehouses", { name: "Mağaza", active: true })).statusCode).toBe(409);
+    });
+
+    it("ürün ekler; kod verir, aynı barkodu reddeder, barkodsuz ürünlere izin verir", async () => {
+      const res = await call("POST", "/api/products", card);
+      expect(res.json()).toMatchObject({ code: "S0001" });
+      id = res.json().id;
+      expect((await call("GET", `/api/products/${id}`)).json()).toMatchObject({ salePrice: "1250.5000", purchasePrice: "10.1234" });
+      const clash = await call("POST", "/api/products", card);
+      expect(clash.statusCode).toBe(409);
+      expect(clash.json().fields.barcode).toContain("Çay Bardağı");
+      const service = { ...card, barcode: "", name: "Montaj", type: "HIZMET", salePrice: "" };
+      const s = await call("POST", "/api/products", service);
+      expect(s.statusCode).toBe(200);
+      expect((await call("POST", "/api/products", { ...service, name: "Nakliye" })).statusCode).toBe(200);
+      const moved = await call("POST", `/api/products/${s.json().id}/movements`, {
+        date: "2026-12-10", kind: "GIRIS", warehouseId: main, toWarehouseId: null, quantity: "1", documentNo: "", description: "",
+      });
+      expect(moved.statusCode).toBe(400);
+      expect((await call("POST", "/api/products", { ...card, barcode: "", vatRate: 18 })).statusCode).toBe(400);
+    });
+
+    it("giriş, çıkış, transfer ve sayımı işler; stok eksiye düşmez", async () => {
+      expect((await move({ quantity: "10,5" })).statusCode).toBe(200);
+      const tooMany = await move({ kind: "CIKIS", quantity: "11" });
+      expect(tooMany.statusCode).toBe(400);
+      expect(tooMany.json().fields.quantity).toBe("Depoda 10,5 var");
+      expect(await stocks()).toEqual(["10.500"]);
+
+      expect((await move({ kind: "TRANSFER", quantity: "4" })).statusCode).toBe(400);
+      expect((await move({ kind: "TRANSFER", quantity: "4", toWarehouseId: main })).statusCode).toBe(400);
+      expect((await move({ kind: "TRANSFER", quantity: "4", toWarehouseId: shop })).statusCode).toBe(200);
+      expect(await stocks()).toEqual(["6.500", "4.000"]);
+
+      expect((await move({ kind: "SAYIM", quantity: "5" })).statusCode).toBe(200);
+      expect((await move({ kind: "SAYIM", quantity: "5" })).json()).toEqual({ id: null });
+      expect(await stocks()).toEqual(["5.000", "4.000"]);
+
+      const all = (await call("GET", `/api/products/${id}/movements`)).json();
+      expect(all).toMatchObject({ opening: "0.000", incoming: "14.500", outgoing: "5.500", closing: "9.000" });
+      const later = (await call("GET", `/api/products/${id}/movements?warehouse=${shop}&from=2026-12-11`)).json();
+      expect(later).toMatchObject({ opening: "4.000", closing: "4.000", lines: [] });
+    });
+
+    it("aynı anda gelen çıkışlar stoğu eksiye düşüremez", async () => {
+      const results = await Promise.all([1, 2, 3].map(() => move({ kind: "CIKIS", quantity: "4", warehouseId: shop })));
+      expect(results.map((r) => r.statusCode).sort()).toEqual([200, 400, 400]);
+    });
+
+    it("arama ve kritik stok süzgeci çalışır", async () => {
+      const list = async (query: string) => (await call("GET", `/api/products?${query}`)).json();
+      expect((await list("search=cay+bardagi")).total).toBe(1);
+      expect((await list("search=8690000000017")).products[0]).toMatchObject({ quantity: "5.000", low: true });
+      expect((await list("stock=kritik")).total).toBe(1);
+      expect((await list(`stock=var&warehouse=${shop}`)).total).toBe(0);
+      expect((await list("")).categories).toEqual(["Mutfak"]);
+    });
+
+    it("hareket silme ve kart/depo kısıtları", async () => {
+      const lines = (await call("GET", `/api/products/${id}/movements`)).json().lines;
+      const find = (kind: string) => lines.find((l: { kind: string }) => l.kind === kind).id;
+      // İlk giriş silinirse stok eksiye düşer
+      expect((await call("DELETE", `/api/stock-movements/${find("GIRIS")}`)).statusCode).toBe(400);
+      expect((await call("DELETE", `/api/stock-movements/${find("CIKIS")}`)).statusCode).toBe(200);
+      // Transfer silinince iki satırı da gider
+      expect((await call("DELETE", `/api/stock-movements/${find("TRANSFER")}`)).statusCode).toBe(200);
+      expect(await stocks()).toEqual(["9.000"]);
+
+      expect((await call("DELETE", `/api/products/${id}`)).statusCode).toBe(400);
+      expect((await call("PUT", `/api/products/${id}`, { ...card, unit: "KG" })).statusCode).toBe(400);
+      expect((await call("PUT", `/api/products/${id}`, { ...card, name: "Çay Bardağı 6'lı" })).statusCode).toBe(200);
+      expect((await call("PUT", `/api/warehouses/${main}`, { name: "Merkez Depo", active: false })).statusCode).toBe(400);
+      expect((await call("PUT", `/api/warehouses/${shop}`, { name: "Mağaza", active: false })).statusCode).toBe(200);
+      expect((await move({ warehouseId: shop })).statusCode).toBe(400);
+    });
+
+    it("yetkisi olmayan göremez", async () => {
+      const can = cookieOf(await call("POST", "/api/auth/login", { username: "can", password: "can1234" }));
+      expect((await call("GET", "/api/products", undefined, can)).statusCode).toBe(403);
+      expect((await call("POST", "/api/warehouses", { name: "X", active: true }, can)).statusCode).toBe(403);
+    });
+  });
+
   it("form ile gönderilen (JSON olmayan) istekleri reddeder", async () => {
     const res = await app.inject({
       method: "POST",

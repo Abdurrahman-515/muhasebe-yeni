@@ -12,6 +12,15 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    label: "Stok ve Depo",
+    permissions: [
+      { key: "stok.gor", label: "Ürünleri, fiyatları ve stok miktarlarını görme" },
+      { key: "stok.duzenle", label: "Ürün kartı ekleme, değiştirme ve silme" },
+      { key: "stok.hareket", label: "Stok giriş, çıkış, sayım ve transfer yapma; hareket silme" },
+      { key: "depo.yonet", label: "Depo ekleme, değiştirme ve silme" },
+    ],
+  },
+  {
     label: "Ayarlar",
     permissions: [
       { key: "firma.duzenle", label: "Firma bilgilerini değiştirme" },

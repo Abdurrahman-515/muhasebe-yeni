@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseAmount } from "./format.ts";
+import { parseAmount, parseDecimal } from "./format.ts";
 import { ALL_PERMISSIONS } from "./permissions.ts";
 
 /** 10 haneli vergi kimlik numarası kontrol hanesi doğrulaması. */
@@ -179,3 +179,89 @@ export const accountTransactionSchema = z.object({
   documentNo: trimmed(50),
   description: trimmed(300),
 });
+
+export const PRODUCT_TYPES = { URUN: "Ürün", HIZMET: "Hizmet" } as const;
+export type ProductType = keyof typeof PRODUCT_TYPES;
+
+export const UNITS = {
+  ADET: "Adet", KG: "Kg", GR: "Gram", LT: "Litre", MT: "Metre", M2: "m²", M3: "m³", PAKET: "Paket", KOLI: "Koli",
+  KUTU: "Kutu", TAKIM: "Takım", SAAT: "Saat",
+} as const;
+export type Unit = keyof typeof UNITS;
+
+export const VAT_RATES = [20, 10, 1, 0];
+
+/** Boş bırakılabilen, 0 veya daha büyük sayı. */
+const optionalNumber = (decimals: number, message: string) =>
+  z.string().transform((v, ctx) => {
+    const parsed = v.trim() === "" ? "0" : parseDecimal(v, decimals);
+    if (parsed === null) {
+      ctx.addIssue({ code: "custom", message });
+      return z.NEVER;
+    }
+    return parsed;
+  });
+const price = optionalNumber(4, "Fiyat geçersiz, örn: 1.250,50 (en fazla 4 ondalık)");
+
+export const productSchema = z.object({
+  /** Boş bırakılırsa sunucu sıradaki kodu verir. */
+  code: trimmed(30),
+  barcode: trimmed(50),
+  name: trimmed(250).min(1, "Ürün adı zorunlu"),
+  type: z.enum(["URUN", "HIZMET"], "Tür seçin"),
+  category: trimmed(100),
+  unit: z.enum(Object.keys(UNITS) as [Unit, ...Unit[]], "Birim seçin"),
+  vatRate: z.number().refine((v) => VAT_RATES.includes(v), "KDV oranı seçin"),
+  purchasePrice: price,
+  purchaseCurrency: z.string().regex(/^[A-Z]{3}$/, "Para birimi seçin"),
+  salePrice: price,
+  saleCurrency: z.string().regex(/^[A-Z]{3}$/, "Para birimi seçin"),
+  saleVatIncluded: z.boolean(),
+  minStock: optionalNumber(3, "Miktar geçersiz (en fazla 3 ondalık)"),
+  notes: trimmed(1000),
+  active: z.boolean(),
+});
+export type ProductInput = z.infer<typeof productSchema>;
+
+export const warehouseSchema = z.object({
+  name: trimmed(100).min(1, "Depo adı zorunlu"),
+  active: z.boolean(),
+});
+
+export const STOCK_KINDS = {
+  GIRIS: "Stok girişi",
+  CIKIS: "Stok çıkışı",
+  TRANSFER: "Depolar arası transfer",
+  SAYIM: "Sayım",
+  FIRE: "Fire / kayıp",
+  ACILIS: "Açılış (devir)",
+} as const;
+export type StockKind = keyof typeof STOCK_KINDS;
+
+export const stockMovementSchema = z
+  .object({
+    date: isoDate,
+    kind: z.enum(Object.keys(STOCK_KINDS) as [StockKind, ...StockKind[]], "İşlem türünü seçin"),
+    warehouseId: z.number().int().positive("Depo seçin"),
+    /** Yalnızca transferde: malın gideceği depo */
+    toWarehouseId: z.number().int().positive().nullable(),
+    /** Sayımda, depoda sayılan miktar (0 olabilir); diğerlerinde hareket miktarı */
+    quantity: z.string().transform((v, ctx) => {
+      const parsed = parseDecimal(v, 3);
+      if (parsed === null) {
+        ctx.addIssue({ code: "custom", message: "Miktar geçersiz, örn: 12 ya da 2,5 (en fazla 3 ondalık)" });
+        return z.NEVER;
+      }
+      return parsed;
+    }),
+    documentNo: trimmed(50),
+    description: trimmed(300),
+  })
+  .superRefine((v, ctx) => {
+    if (v.kind !== "SAYIM" && Number(v.quantity) <= 0) {
+      ctx.addIssue({ code: "custom", path: ["quantity"], message: "Miktar 0'dan büyük olmalı" });
+    }
+    if (v.kind === "TRANSFER" && (!v.toWarehouseId || v.toWarehouseId === v.warehouseId)) {
+      ctx.addIssue({ code: "custom", path: ["toWarehouseId"], message: "Farklı bir hedef depo seçin" });
+    }
+  });
