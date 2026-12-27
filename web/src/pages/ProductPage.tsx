@@ -173,15 +173,15 @@ function ProductDetail({ product }: { product: Product }) {
                 </tr>
               </thead>
               <tbody>
-                {Number(s.opening) !== 0 && (
-                  <tr className="bg-slate-50 text-slate-600">
-                    <td className={`${table.td} num`}>{formatDate(from)}</td>
-                    <td className={table.td} colSpan={5}>Önceki dönemden devir</td>
-                    <td className={`${table.td} num text-right`}>{formatQuantity(s.opening)}</td>
-                    {canMove && <td className={table.td} />}
-                  </tr>
-                )}
-                {s.lines.map((l) => (
+                <tr className="num bg-brand-50 font-semibold">
+                  <td className={table.td} colSpan={4}>Toplam</td>
+                  <td className={`${table.td} text-right`}>{formatQuantity(s.incoming)}</td>
+                  <td className={`${table.td} text-right`}>{formatQuantity(s.outgoing)}</td>
+                  <td className={`${table.td} text-right`}>{formatQuantity(s.closing)}</td>
+                  {canMove && <td className={table.td} />}
+                </tr>
+                {/* Sunucu eskiden yeniye gönderir; ekranda en son işlem üstte durur. */}
+                {s.lines.toReversed().map((l) => (
                   <tr key={l.id} className={table.row} title={l.createdByName ? `Kaydeden: ${l.createdByName}` : undefined}>
                     <td className={`${table.td} num whitespace-nowrap`}>{formatDate(l.date)}</td>
                     <td className={table.td}>{STOCK_KINDS[l.kind]}</td>
@@ -207,16 +207,15 @@ function ProductDetail({ product }: { product: Product }) {
                     <td colSpan={canMove ? 8 : 7} className="p-8 text-center text-slate-500">Bu tarih aralığında hareket yok.</td>
                   </tr>
                 )}
+                {Number(s.opening) !== 0 && (
+                  <tr className="bg-slate-50 text-slate-600">
+                    <td className={`${table.td} num`}>{formatDate(from)}</td>
+                    <td className={table.td} colSpan={5}>Önceki dönemden devir</td>
+                    <td className={`${table.td} num text-right`}>{formatQuantity(s.opening)}</td>
+                    {canMove && <td className={table.td} />}
+                  </tr>
+                )}
               </tbody>
-              <tfoot>
-                <tr className="num font-semibold">
-                  <td className="px-3 py-2.5" colSpan={4}>Toplam</td>
-                  <td className="px-3 py-2.5 text-right">{formatQuantity(s.incoming)}</td>
-                  <td className="px-3 py-2.5 text-right">{formatQuantity(s.outgoing)}</td>
-                  <td className="px-3 py-2.5 text-right">{formatQuantity(s.closing)}</td>
-                  {canMove && <td />}
-                </tr>
-              </tfoot>
             </table>
           </div>
         </Card>
